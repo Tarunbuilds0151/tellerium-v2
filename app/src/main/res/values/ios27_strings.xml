@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cc_quick_share" translatable="false">Quick Share</string>
+    <string name="cc_mobile_data" translatable="false">Mobile Data</string>
+    <string name="cc_qr_scanner" translatable="false">QR Scanner</string>
+    <string name="cc_music_recognition" translatable="false">Music</string>
+    <string name="cc_low_power_mode" translatable="false">Low Power Mode</string>
+    <string name="cc_personal_hotspot" translatable="false">Personal Hotspot</string>
+    <string name="cc_screen_recording" translatable="false">Screen Recording</string>
+</resources>

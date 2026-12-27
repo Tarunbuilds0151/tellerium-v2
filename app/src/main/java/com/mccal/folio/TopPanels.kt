@@ -741,7 +741,8 @@ internal fun ccPageSpecs(controlsPages: Int, extra: List<CcPage>): List<CcPageSp
 
 private val CcLook.tile: Color
     @Composable get() = when (this) {
-        CcLook.CLEAR, CcLook.LIQUID -> {
+        CcLook.LIQUID -> Color(0xFF14151A).copy(alpha = .58f)
+        CcLook.CLEAR -> {
             // The tile's black and white fills as one color: black first, then white over it (see CcGlassTone).
             val t = LocalCcTone.current
             val alpha = 1f - (1f - t.tileBlack) * (1f - t.tileWhite)
@@ -752,13 +753,13 @@ private val CcLook.tile: Color
         CcLook.SOLID -> FolioGlass.module
     }
 /** A round toggle at rest: Solid keeps the lighter disc it always had on its dark modules. */
-private val CcLook.toggleOff: Color @Composable get() = if (this == CcLook.SOLID) Color.White.copy(alpha = .16f) else tile
+private val CcLook.toggleOff: Color @Composable get() = if (this == CcLook.SOLID) Color.White.copy(alpha = .16f) else if (this == CcLook.LIQUID) Color.White.copy(alpha = .12f) else tile
 private val CcLook.edge: androidx.compose.foundation.BorderStroke get() = when (this) {
     CcLook.CLEAR -> androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = .42f), Color.White.copy(alpha = .12f))))
     CcLook.FROSTED -> androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .14f))
     CcLook.SOLID -> FolioGlass.edge
-    // Mod: the gloss draws Liquid's rim, so its border is only a whisper under it.
-    CcLook.LIQUID -> androidx.compose.foundation.BorderStroke(.5.dp, Color.White.copy(alpha = .1f))
+    // iOS 27 liquid glass: dark translucent pill framed by a crisp white outer border.
+    CcLook.LIQUID -> androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = .68f), Color.White.copy(alpha = .24f), Color.White.copy(alpha = .46f))))
 }
 
 /** The width of "00:00" in bold, in em, with air (measured about 2.72 at 112 sp): the time is sized by the room it has. */
@@ -1474,6 +1475,27 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                                 MediaModule(media, Modifier.size(span(if (cols >= 6) cols - 4 else 2), span(2)), cell, onOpen = playing, slimWhenIdle = dedupe, slot = span(2))
                             }
                         }
+                        if (first && LocalCcLook.current == CcLook.LIQUID && cols == 4 && !edit.active) {
+                            Ios27LiquidControlCenter(
+                                status = status,
+                                controls = controls,
+                                media = media,
+                                focusModes = focusModes,
+                                activeFocus = activeFocus,
+                                onFocus = onFocus,
+                                gridWidth = gridWidth,
+                                cell = cell,
+                                gap = gap,
+                                onOpenMedia = playing,
+                                onOpenIntent = open,
+                                onOpenFirst = openFirst,
+                                onToggleRadio = { shizuku, tile, fallback ->
+                                    if (!modToggle(context, shizuku) && (tile == null || !ModQuickToggle.toggle(tile) { open(fallback) })) open(fallback)
+                                },
+                                brightnessSlider = brightnessSlider,
+                                volumeSlider = volumeSlider,
+                            )
+                        } else {
                         if (first) { if (cols >= 6) Row(horizontalArrangement = Arrangement.spacedBy(gap)) { topBlock(); sliders(span(2)) } else topBlock() }
                         // Focus: see focusModule.
                         // A small bar, as in the editor: two cells wide, with the first two controls beside it.
@@ -1506,6 +1528,7 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                                 row.forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
                                     settleIndex = if (first) pageControls.indexOf(c) else -1, panelOpen = panelOpen) { run(c) } }
                             }
+                        }
                         }
                         }
                         // Edit mode: "Add a Control" under the grid opens the gallery (the + in the header does the same).
@@ -2214,8 +2237,14 @@ private fun TallSlider(icon: ImageVector, label: String, value: Float, width: Dp
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
     val readout by androidx.compose.animation.core.animateFloatAsState(if (dragging) 1f else 0f, FolioMotion.spring(FolioMotion.Quick), label = "slider readout")
+    val scrubScaleX by androidx.compose.animation.core.animateFloatAsState(if (dragging && !LocalReduceMotion.current) 1.045f else 1f,
+        FolioMotion.spring(if (dragging) PressFeedback.LIQUID_PRESS else PressFeedback.LIQUID_RELEASE), label = "slider swell x")
+    val scrubScaleY by androidx.compose.animation.core.animateFloatAsState(if (dragging && !LocalReduceMotion.current) 1.025f else 1f,
+        FolioMotion.spring(if (dragging) PressFeedback.LIQUID_PRESS else PressFeedback.LIQUID_RELEASE), label = "slider swell y")
     val holdLabel = stringResource(R.string.cc_show_options)
-    Box(Modifier.size(width, height).clip(RoundedCornerShape(width * .36f)).background(LocalCcLook.current.tile).ccGloss(LocalCcLook.current, RoundedCornerShape(width * .36f))
+    val sliderShape = RoundedCornerShape(width * .36f)
+    Box(Modifier.size(width, height).graphicsLayer { scaleX = scrubScaleX; scaleY = scrubScaleY }.clip(sliderShape).background(LocalCcLook.current.tile)
+        .border(LocalCcLook.current.edge, sliderShape).ccGloss(LocalCcLook.current, sliderShape)
         // A press and hold that does not move opens the control's card; a drag that starts first cancels it.
         .then(if (onLongPress == null) Modifier else Modifier.pointerInput(Unit) {
             detectTapGestures(onLongPress = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() })
@@ -2362,7 +2391,7 @@ private val AccentOrange = FolioColors.Orange
 private val AccentPurple = FolioColors.Indigo
 private val AccentRed = FolioColors.Red
 
-private class DeviceControls(private val context: Context) {
+internal class DeviceControls(private val context: Context) {
     private val camera = context.getSystemService(CameraManager::class.java)
     private val audio = context.getSystemService(AudioManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)

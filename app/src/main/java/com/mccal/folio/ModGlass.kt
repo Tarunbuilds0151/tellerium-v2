@@ -331,13 +331,17 @@ internal fun Modifier.glossyGlass(shape: Shape, strength: Float = 1f): Modifier 
     val outline: Outline = shape.createOutline(size, layoutDirection, this)
     val path = Path().apply { addOutline(outline) }
     val w = size.width; val h = size.height
-    val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = .16f * strength), .45f to Color.White.copy(alpha = .03f * strength),
+    val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = .18f * strength), .42f to Color.White.copy(alpha = .03f * strength),
         1f to Color.Transparent)
-    val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = .1f * strength), Color.Transparent),
-        center = Offset(w * .5f, h * 1.05f), radius = max(w, h) * .7f)
-    val rim = Brush.verticalGradient(0f to Color.White.copy(alpha = .6f * strength), .35f to Color.White.copy(alpha = .12f * strength),
-        .75f to Color.White.copy(alpha = .04f * strength), 1f to Color.White.copy(alpha = .22f * strength))
-    val rimStroke = Stroke(max(1f, 1.1.dp.toPx()) * 2f)
+    val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = .12f * strength), Color.Transparent),
+        center = Offset(w * .5f, h * 1.05f), radius = max(w, h) * .72f)
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = .82f * strength),
+        .35f to Color.White.copy(alpha = .24f * strength),
+        .72f to Color.White.copy(alpha = .10f * strength),
+        1f to Color.White.copy(alpha = .46f * strength),
+        start = Offset(0f, 0f), end = Offset(w, h))
+    val rimStroke = Stroke(max(1f, 1.15.dp.toPx()) * 2f)
     onDrawWithContent {
         drawContent()
         drawPath(path, sheen)
@@ -361,7 +365,7 @@ internal fun Modifier.swipeGive(pager: androidx.compose.foundation.pager.PagerSt
 
 /** How much gloss a Control Center look gets: Liquid the most, Clear a softer coat, Frosted and Solid none (unchanged). */
 internal fun ccGlossStrength(look: CcLook, on: Boolean = false): Float = when (look) {
-    CcLook.LIQUID -> if (on) .55f else 1f
+    CcLook.LIQUID -> if (on) .62f else 1f
     CcLook.CLEAR -> if (on) .35f else .6f
     else -> 0f
 }
