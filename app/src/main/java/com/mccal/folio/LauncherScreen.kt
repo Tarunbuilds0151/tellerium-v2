@@ -948,7 +948,7 @@ fun LauncherScreen(
             val geometry = homeGeometry(maxWidth.value, maxHeight.value, preset, state.labels, dockSlots = shownDock.size, statusRail = state.verticalStatus,
                 statusHeight = if (state.verticalStatus) statusHeight + 22f else 0f,
                 labelHeight = with(density) { (LocalLabelSize.current.lineSp * glanceFontFactor(fontScale)).sp.toDp().value } + 6f, inLibrary = inLibrary,
-                homeBottomSpace = if (isDefaultHome) 44f else 88f,
+                homeBottomSpace = if (isDefaultHome) 52f else 92f,
                 // What the controls really take: a window whose four rows would end under them is laid out again for it.
                 controlsSpace = homeControlsSpace(isDefaultHome, bottomControlsHeight.value),
                 // The rail's round controls, counted as the column at its bottom draws them: Search without the search
@@ -1035,7 +1035,11 @@ fun LauncherScreen(
             // The same space the geometry was laid out for (the measured controls, never below the strip's own 54dp), so the
             // page box and the rows in it agree; the Preview bar gets a clear gap above it.
             val controlsSpace = homeControlsSpace(isDefaultHome, bottomControlsHeight.value).dp
-            val bottomSpace = controlsSpace + if (geometry.horizontalDock) (geometry.dockBarHeight + 16f).dp else 0.dp
+            val iosBottomDock = geometry.horizontalDock && !geometry.dockBesideRail
+            val dockBarHeightShown = if (iosBottomDock) maxOf(geometry.dockBarHeight, minOf(geometry.iconSize, 62f) + 22f) else geometry.dockBarHeight
+            val dockIconShown = if (iosBottomDock) minOf(geometry.iconSize, dockBarHeightShown - 20f) else geometry.dockIcon
+            val dockBarBottom = (if (iosBottomDock) FolioSpace.MEDIUM.dp else controlsSpace + FolioSpace.SMALL.dp) + caseFitInset
+            val bottomSpace = controlsSpace + if (geometry.horizontalDock) (dockBarHeightShown + 16f).dp else 0.dp
             val workspaceMotion = if (geometry.expanded) remember(firstHome, visibleHomePages, pagerWidth, homeStride, density) {
                 WorkspacePageMotion(firstHome, visibleHomePages, with(density) { pagerWidth.toPx() }, with(density) { homeStride.toPx() })
             } else null
@@ -1064,8 +1068,8 @@ fun LauncherScreen(
                 // stream untouched so scrollable widgets retain native gesture handling.
                 // A dock that is already scrolled, or magnifies under the finger, also gets first use of a downward drag.
                 canStartDownwardSwipe = { point ->
-                    // Tellerium: a drag on the status pill pages the pill, it doesn't pull down Control Center.
-                    if (ModCcOrigin.pill?.contains(point + gestureOriginInWindow) == true) false else
+                    // Tellerium: a drag on the side-rail status pill pages the pill rather than opening Control Center.
+                    if (state.verticalStatus && ModCcOrigin.pill?.contains(point + gestureOriginInWindow) == true) false else
                     // App Library: like iOS, Notification Center and Control Center pull down from the top edge; lower
                     // down, a downward drag scrolls the library.
                     if (pager.currentPage == visibleHomePages) point.y < libraryPullZone
@@ -1138,6 +1142,7 @@ fun LauncherScreen(
                 // while drawing, so a stretch never relayouts Home. It comes after the bounds Discover's frame is measured from, so
                 // a stretch does not move that frame.
                 .then(if (FolioMotion.v2) Modifier.graphicsLayer { translationX = -pageGestures.stretch } else Modifier)
+                .padding(top = if (!state.verticalStatus) 26.dp else 0.dp)
             OwnMethod { if (geometry.expanded) {
                 Box(pagerModifier) {
                     // PagerState remains the source of truth for native Discover progress,
@@ -1264,15 +1269,27 @@ fun LauncherScreen(
                     RailLiveActivity(IslandListenerService.activity.collectAsStateWithLifecycle().value
                         ?.takeUnless { it is IslandActivity.Call && "CALL" in state.islandEventsOff }, preset.dockWidth.dp)
                 }) else null)
+            else if (!state.verticalStatus) Ios27TopStatusBar(
+                status = deviceStatus,
+                focus = state.focusModes.firstOrNull { it.id == state.activeFocus },
+                style = state.statusStyle,
+                onNotifications = if (homeEdit.active || drag.active) null else ({ launcherActivity.openSystemShade(ShadePanel.NOTIFICATIONS) }),
+                onControlCenter = if (homeEdit.active || drag.active) null else ({ launcherActivity.openSystemShade(ShadePanel.QUICK_SETTINGS) }),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
+            )
             // Background and border without clipping, so Harbor-style magnified icons can grow past the rail.
             // Portrait unfolded (iPhone Duo): a horizontal dock bar centered along the bottom, above the page controls.
-            val dockPitch = geometry.dockPitch
-            val dockBarFull = (dockPitch * shownDock.size + 16f).dp
+            val dockPitchBase = geometry.dockPitch
+            val dockBarFull = (dockPitchBase * shownDock.size + 16f).dp
+            val iosAlignedDockFull = if (iosBottomDock && shownDock.size <= MIN_DOCK_SLOTS) maxOf(dockBarFull, geometry.gridWidth.dp) else dockBarFull
             // More dock apps than the window has room for: the bar stops at the room it has and scrolls.
-            val fromRoom = if (geometry.dockBarRoom > 0f) minOf(dockBarFull, geometry.dockBarRoom.dp) else dockBarFull
+            val fromRoom = if (geometry.dockBarRoom > 0f) minOf(iosAlignedDockFull, geometry.dockBarRoom.dp) else iosAlignedDockFull
             // Half folded like a book, the bar lives on the trailing half and must not reach across the hinge.
             val dockBarWidth = if (geometry.horizontalDock && hinge?.active == true && hinge.vertical) minOf(fromRoom, contentWidth / 2 - 8.dp) else fromRoom
-            val dockBarScrolls = dockBarFull > dockBarWidth
+            val dockBarScrolls = iosAlignedDockFull > dockBarWidth
+            val dockPitch = if (iosBottomDock && !dockBarScrolls && shownDock.size > 0)
+                ((dockBarWidth.value - 16f) / shownDock.size).coerceAtLeast(dockPitchBase)
+            else dockPitchBase
             val dockBarScroll = rememberScrollState()
             // A place opening or closing in the dock moves the bar and the icons with a spring; a change of window (fold,
             // rotate) still lands at once, so the dock never lags behind the rest of Home. Reduce Motion lands at once too.
@@ -1370,7 +1387,6 @@ fun LauncherScreen(
                         onToggleView = { model.setLibraryCategories(!state.libraryCategories) })
                 }
             }
-            val iosBottomDock = geometry.horizontalDock && !geometry.dockBesideRail
             if (!dockAwayForToday && !dockAwayForLibrary) OwnMethod {
                 val dockShape = if (geometry.horizontalDock) RoundedCornerShape(FolioRadius.LIQUID_DOCK.dp) else RoundedCornerShape(FolioRadius.RAIL.dp)
                 val homeInk = LocalHomeInk.current
@@ -1383,8 +1399,8 @@ fun LauncherScreen(
                         .padding(start = if (state.leftHanded) 0.dp else ((pagerWidth + FolioSpace.LARGE.dp - dockBarWidthShown) / 2).coerceAtLeast(0.dp),
                             end = if (state.leftHanded) ((pagerWidth + FolioSpace.LARGE.dp - dockBarWidthShown) / 2).coerceAtLeast(0.dp) else 0.dp)
                     else Modifier.align(Alignment.BottomCenter))
-                    .padding(bottom = (if (iosBottomDock) FolioSpace.SMALL.dp else controlsSpace + FolioSpace.SMALL.dp) + caseFitInset)
-                    .width(dockBarWidthShown).height(geometry.dockBarHeight.dp)
+                    .padding(bottom = dockBarBottom)
+                    .width(dockBarWidthShown).height(dockBarHeightShown.dp)
                 else Modifier.align(railTop(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).offset(y = dockTopShown.dp)
                     .width(preset.dockWidth.dp).height(dockRailHeightShown.dp)).graphicsLayer {
                     translationX = dockShake.value * this.density
@@ -1416,7 +1432,7 @@ fun LauncherScreen(
                 ).testTag("dock")) {
                 Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp).edgeFade(dockScroll).verticalScroll(dockScroll)) {
                     DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
-                        geometry.dockIcon, drag, insertionTarget,
+                        dockIconShown, drag, insertionTarget,
                         onLaunch = onLaunchFrom, onChoose = { dockSlot = it; sheet = "dock" },
                         magnify = FeatureScopes.on(state.featureScopes, "dockMagnify", state.dockMagnify, screenFor(wide)) &&
                             !LocalReduceMotion.current, leftHanded = state.leftHanded, horizontal = geometry.horizontalDock,
@@ -1436,7 +1452,7 @@ fun LauncherScreen(
                 .offset(y = animateDpAsState(if (!homeEdit.active || geometry.controlShelf) 0.dp else if (geometry.expanded) JIGGLE_BAR_CONTROLS_DROP else JIGGLE_BAR_CONTROLS_DROP_FOLDED, label = "controls drop").value)
                 .padding(start = if (iosBottomDock || state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
                     end = if (iosBottomDock || !state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
-                    bottom = if (iosBottomDock) geometry.dockBarHeight.dp + FolioSpace.COMPACT.dp + caseFitInset else FolioSpace.SNUG.dp),
+                    bottom = if (iosBottomDock) dockBarBottom + dockBarHeightShown.dp + FolioSpace.COMPACT.dp else FolioSpace.SNUG.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!isDefaultHome && !homeEdit.active && !drag.active) PreviewBar(onUseAsHome = { sheet = ""; onMakeDefault() },
                     onExit = { launcherActivity.moveTaskToBack(true) })
@@ -2105,6 +2121,7 @@ fun LauncherScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(session.provider?.loadLabel(launcherActivity.packageManager)?.toString()
                                             ?: when (session.builtinId) {
+                                                WEATHER_WIDGET -> stringResource(R.string.widget_weather)
                                                 CLOCK_WIDGET -> stringResource(R.string.clock)
                                                 DATE_WIDGET -> stringResource(R.string.date)
                                                 UP_NEXT_WIDGET -> stringResource(R.string.up_next)

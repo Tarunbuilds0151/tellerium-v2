@@ -150,10 +150,11 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
 
     // Clear glass is as light as the backdrop allows: how bright the backdrop picture is sets the dim and the tiles (the tone eases between values).
     val backdrop = LocalShadeBackdropImage.current
-    val targetTone = androidx.compose.runtime.remember(backdrop, ccLook) {
-        if ((ccLook == CcLook.CLEAR || ccLook == CcLook.LIQUID) && backdrop != null) {
+    val targetTone = androidx.compose.runtime.remember(backdrop, ccLook, dim) {
+        val base = if ((ccLook == CcLook.CLEAR || ccLook == CcLook.LIQUID) && backdrop != null) {
             ccClearTone(ccBrightness(IntArray(backdrop.width * backdrop.height).also { backdrop.readPixels(it) }), dimScale = dim)
         } else CC_DEFAULT_TONE
+        if (ccLook == CcLook.LIQUID) base.copy(dim = maxOf(base.dim, .52f)) else base
     }
     val toneSpec = androidx.compose.animation.core.tween<Float>(220)
     val dimNow by androidx.compose.animation.core.animateFloatAsState(targetTone.dim, toneSpec, label = "panel dim")

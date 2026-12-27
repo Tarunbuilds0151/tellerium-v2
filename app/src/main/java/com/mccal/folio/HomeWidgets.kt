@@ -160,20 +160,125 @@ internal fun ClockCard(onClick: () -> Unit) {
 }
 
 @Composable
+internal fun WeatherCard(onClick: () -> Unit) {
+    val now = currentTime()
+    val hour = now.hour
+    val isDay = hour in 6..18
+    val defaultCity = stringResource(R.string.widget_weather)
+    val city = remember(defaultCity) {
+        java.time.ZoneId.systemDefault().id.substringAfterLast('/').replace('_', ' ').ifBlank { defaultCity }
+    }
+    val look = LocalGlassLook.current
+    val shape = RoundedCornerShape(FolioRadius.PANEL.dp)
+    val skyGradient = Brush.verticalGradient(
+        listOf(FolioColors.WeatherBlueTop.copy(alpha = .94f), FolioColors.WeatherBlueMid.copy(alpha = .94f), FolioColors.WeatherBlueBottom.copy(alpha = .96f))
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clip(shape)
+            .background(skyGradient)
+            .border(1.dp, Color.White.copy(alpha = maxOf(.28f, look.outline)), shape)
+            .glossyGlass(shape, .48f)
+            .widgetTap(onClick),
+    ) {
+        BoxWithConstraints {
+            val scale = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE))) {
+                Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = city,
+                                color = Color.White,
+                                fontSize = FolioType.SUBHEAD.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Icon(Icons.Rounded.NearMe, null, tint = Color.White.copy(alpha = .88f), modifier = Modifier.size(11.dp))
+                        }
+                        Icon(
+                            imageVector = if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                            contentDescription = null,
+                            tint = if (isDay) FolioColors.WeatherSunGold else FolioColors.Cyan,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(if (isDay) R.string.weather_sunny else R.string.weather_clear_night),
+                            color = Color.White,
+                            fontSize = FolioType.TITLE3.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = now.format(DateTimeFormatter.ofPattern("EEEE")),
+                            color = Color.White.copy(alpha = .78f),
+                            fontSize = FolioType.CAPTION.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun DateCard(onClick: () -> Unit) {
     val date = currentTime()
-    // Tellerium: the weekday in red like iOS, a bolder number, and what's next on the calendar under it (the month when nothing is).
+    // iOS 27 Calendar widget: crisp light glass card, vibrant red weekday, bold ink day number, next event or month underneath.
     val context = LocalContext.current
     val next by androidx.compose.runtime.produceState<UpNextEvent?>(null, date.dayOfMonth, date.hour) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UpNext.events(context, withinMs = 24 * 3_600_000L, limit = 1).firstOrNull() }
     }
-    GlassCard(onClick = onClick) {
-        Text(date.format(DateTimeFormatter.ofPattern("EEEE")).uppercase(), color = BadgeRed, fontSize = FolioType.CAPTION.sp,
-            fontWeight = FontWeight.Bold, letterSpacing = .6.sp, maxLines = 1)
-        Text(date.dayOfMonth.toString(), color = LocalHomeInk.current.primary, fontWeight = FontWeight.Bold, fontSize = 46.sp, lineHeight = 46.sp, letterSpacing = (-1).sp)
-        val event = next
-        if (event != null) FadingLabel(event.title, LocalHomeInk.current.secondary)
-        else Text(date.format(DateTimeFormatter.ofPattern("MMMM")), color = LocalHomeInk.current.secondary, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.Medium)
+    val shape = RoundedCornerShape(FolioRadius.PANEL.dp)
+    Surface(
+        modifier = Modifier.fillMaxSize().clip(shape).widgetTap(onClick),
+        color = FolioColors.LiquidLightCard.copy(alpha = .92f),
+        shape = shape,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .78f)),
+    ) {
+        BoxWithConstraints {
+            val scale = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE))) {
+                Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        text = date.format(DateTimeFormatter.ofPattern("EEEE")).uppercase(),
+                        color = FolioColors.IosRed,
+                        fontSize = FolioType.CAPTION.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = .6.sp,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = date.dayOfMonth.toString(),
+                        color = FolioColors.LiquidOnInk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 44f.sp,
+                        lineHeight = 44f.sp,
+                        letterSpacing = (-1).sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    val event = next
+                    if (event != null) FadingLabel(event.title, FolioColors.SecondaryLabelOnLight)
+                    else Text(
+                        text = date.format(DateTimeFormatter.ofPattern("MMMM")),
+                        color = FolioColors.SecondaryLabelOnLight,
+                        fontSize = FolioType.GROUP_LABEL.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -245,6 +350,7 @@ internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifi
 }
 
 internal fun widgetLabel(context: android.content.Context, id: Int, controller: WidgetController, swapped: Map<String, AppEntry> = emptyMap()) = when (id) {
+    WEATHER_WIDGET -> context.getString(R.string.widget_weather)
     CLOCK_WIDGET -> context.getString(R.string.clock)
     DATE_WIDGET -> context.getString(R.string.date)
     UP_NEXT_WIDGET -> context.getString(R.string.up_next)
@@ -298,6 +404,7 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
  * Null for the cards that aren't one app's.
  */
 internal fun builtinWidgetApp(id: Int): Intent? = when (id) {
+    WEATHER_WIDGET -> Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_WEATHER")
     CLOCK_WIDGET, BIG_CLOCK_WIDGET -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
     DATE_WIDGET, UP_NEXT_WIDGET -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)
     else -> null
@@ -323,6 +430,7 @@ internal fun BuiltinWidgetCard(id: Int, slot: Int, opensApp: Boolean = false, on
         if (!opened) onAdd()
     }}
     when (id) {
+        WEATHER_WIDGET -> WeatherCard(onTap)
         CLOCK_WIDGET -> ClockCard(onTap)
         DATE_WIDGET -> DateCard(onTap)
         UP_NEXT_WIDGET -> UpNextCard(onTap)
@@ -479,6 +587,7 @@ internal fun ExpandedWidgetPreview(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = when (placement.id) {
+                        WEATHER_WIDGET -> stringResource(R.string.widget_weather)
                         CLOCK_WIDGET, BIG_CLOCK_WIDGET -> stringResource(R.string.clock)
                         DATE_WIDGET -> stringResource(R.string.date)
                         UP_NEXT_WIDGET -> stringResource(R.string.up_next)

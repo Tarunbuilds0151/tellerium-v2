@@ -173,6 +173,155 @@ internal val STATUS_GLYPH_MAX_COMPACT = 36.dp
 
 /** Shared capsule look for the side rail (status, dock, island). */
 
+/** iOS 27 top status bar for horizontal-dock Home: time & Focus on left; chunkier cellular bars, rounded Wi-Fi arc, and solid-fill battery capsule on right. */
+@Composable
+internal fun Ios27TopStatusBar(
+    status: DeviceStatus,
+    focus: FocusMode? = null,
+    style: StatusStyle = StatusStyle(),
+    onNotifications: (() -> Unit)? = null,
+    onControlCenter: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val tone = LocalWallpaperTone.current
+    val homeInk = LocalHomeInk.current.let { base ->
+        if (!base.automatic) base else HomeInk(dark = tone.prefersDarkText, automatic = true)
+    }
+    val ink = homeInk.primary
+    val onLight = homeInk.dark
+    val charging = if (onLight) BatteryChargingOnLight else BatteryCharging
+    val low = if (onLight) BatteryLowOnLight else BatteryLow
+    val still = LocalReduceMotion.current
+    val now = displayNow(rememberMinuteTick().value)
+    val format = if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm"
+    val timeFormatter = remember(format) { DateTimeFormatter.ofPattern(format) }
+    val wifiVisual = wifiSignalVisual(status.wifiConnected, status.wifiLevel)
+    val cellularVisual = cellularSignalVisual(status.cellularLevel, status.airplane)
+    val activeDots = (cellularVisual as? CellularSignalVisual.Available)?.activeDots ?: 0
+    val activeBars = (activeDots * 4 + 4) / 5
+    val level = ((status.battery ?: 100).coerceIn(0, 100)) / 100f
+    val batteryColor = when {
+        status.charging && style.colorfulBattery -> charging
+        (status.battery ?: 100) <= 20 && style.colorfulBattery -> low
+        else -> ink
+    }
+    val ccLabel = stringResource(R.string.control_center)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 28.dp)
+            .padding(horizontal = FolioSpace.LARGE.dp)
+            .testTag("ios27-top-status"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .then(
+                    if (onNotifications != null) Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClick = onNotifications,
+                    ) else Modifier
+                )
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(FolioSpace.TINY.dp),
+        ) {
+            Text(
+                text = now.format(timeFormatter),
+                color = ink,
+                fontSize = FolioType.SUBHEAD.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = "tnum", shadow = homeInk.labelShadow),
+                maxLines = 1,
+                softWrap = false,
+            )
+            focus?.let {
+                Icon(it.icon(), it.name, tint = ink, modifier = Modifier.size(13.dp))
+            }
+            if (status.silent && style.showSilent) {
+                Icon(Icons.Rounded.NotificationsOff, stringResource(R.string.silent_mode), tint = if (onLight) SilentOnLight else Silent, modifier = Modifier.size(13.dp))
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .then(
+                    if (onControlCenter != null) Modifier
+                        .onGloballyPositioned { ModCcOrigin.pill = it.boundsInWindow() }
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClickLabel = ccLabel,
+                            onClick = { ModCcOrigin.tapped(); onControlCenter() },
+                        )
+                    else Modifier
+                )
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
+        ) {
+            if (status.airplane) {
+                Icon(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), tint = ink, modifier = Modifier.size(14.dp))
+            } else {
+                Canvas(Modifier.size(width = 18.dp, height = 12.dp)) {
+                    val bar = size.width * .19f
+                    val gap = (size.width - 4f * bar) / 3f
+                    val radius = androidx.compose.ui.geometry.CornerRadius(bar / 2f)
+                    for (i in 0 until 4) {
+                        val h = size.height * (.34f + .66f * i / 3f)
+                        drawRoundRect(
+                            ink.copy(alpha = if (i < activeBars) 1f else if (onLight) .45f else .30f),
+                            Offset(i * (bar + gap), size.height - h),
+                            Size(bar, h),
+                            radius,
+                        )
+                    }
+                }
+            }
+            if (wifiVisual is WifiSignalVisual.Connected) {
+                Canvas(Modifier.size(width = 18.dp, height = 13.dp)) {
+                    drawWifiFan(size.width, wifiVisual, centered = true, ink = ink, onLight = onLight)
+                }
+            }
+            Box(contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(width = 27.dp, height = 13.dp)) {
+                    val bodyW = size.width * .86f
+                    val bodyH = size.height
+                    val corner = androidx.compose.ui.geometry.CornerRadius(bodyH * .38f)
+                    val strokeW = bodyH * .115f
+                    drawRoundRect(ink.copy(alpha = if (onLight) .32f else .28f), Offset.Zero, Size(bodyW, bodyH), corner)
+                    drawRoundRect(ink.copy(alpha = if (onLight) .85f else .76f), Offset.Zero, Size(bodyW, bodyH), corner, style = Stroke(strokeW))
+                    drawRoundRect(
+                        ink.copy(alpha = if (onLight) .85f else .76f),
+                        Offset(bodyW + size.width * .035f, bodyH * .30f),
+                        Size(size.width * .085f, bodyH * .40f),
+                        androidx.compose.ui.geometry.CornerRadius(bodyH * .18f),
+                    )
+                    if (status.battery != null) {
+                        val inset = bodyH * .17f
+                        val innerW = bodyW - inset * 2f
+                        val innerH = bodyH - inset * 2f
+                        drawRoundRect(
+                            batteryColor,
+                            Offset(inset, inset),
+                            Size(innerW * level.coerceAtLeast(.08f), innerH),
+                            androidx.compose.ui.geometry.CornerRadius(innerH * .28f),
+                        )
+                    }
+                }
+                if (status.charging && style.chargingBolt && !still) {
+                    Icon(Icons.Rounded.Bolt, null, tint = Color.White, modifier = Modifier.size(9.dp).offset(x = (-1).dp))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun StatusRail(
     status: DeviceStatus,

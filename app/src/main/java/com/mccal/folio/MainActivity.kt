@@ -224,13 +224,11 @@ class MainActivity : ComponentActivity() {
                     unreported.value?.let { Diagnostics.markAsked(this@MainActivity, it) }; unreported.value = null
                 }) { androidx.compose.material3.Text(stringResource(R.string.not_now)) } })
             val deviceStatus = ScreenshotMode.status(status.state.collectAsStateWithLifecycle().value, ScreenshotMode.on.collectAsStateWithLifecycle().value)
-            // Folio shows its own status in the rail, so hide Android's status bar on Home (it
-            // stays in apps, and a swipe from the very top edge reveals it briefly).
+            // Folio draws its own status bar (iOS 27 top bar or side rail), so keep Android's status bar hidden on Home.
             androidx.compose.runtime.LaunchedEffect(state.verticalStatus) {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    if (state.verticalStatus) hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-                    else show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                    hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
                 }
             }
             val overlayOpen = topPanel.value != null || spotlightVisible.value || LauncherSheets.isOpen(this@MainActivity) ||
@@ -1028,7 +1026,7 @@ class MainActivity : ComponentActivity() {
         LiveDiscover.host.get()?.statusMode(vertical)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (vertical) controller.hide(WindowInsetsCompat.Type.statusBars()) else controller.show(WindowInsetsCompat.Type.statusBars())
+        controller.hide(WindowInsetsCompat.Type.statusBars())
     }
 
     private fun previewWallpaper() {

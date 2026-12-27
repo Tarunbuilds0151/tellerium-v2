@@ -237,9 +237,9 @@ internal fun DockAppColumn(
                             // Grow toward the screen, away from the edge the dock sits on.
                             transformOrigin = if (horizontal) androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
                                 else androidx.compose.ui.graphics.TransformOrigin(if (leftHanded) 0f else 1f, .5f)
-                        }, shape = RoundedCornerShape(11.dp))
+                        }, shape = RoundedCornerShape((iconSize * .24f).dp))
                         if (edit.active && savedIndex >= 0) JiggleRemoveButton(stringResource(R.string.remove_from_dock, app.label), inset = 6.dp) {
-                            removedIcons?.launch(app, launchBounds[savedIndex], iconSize.dp, 11.dp, false)
+                            removedIcons?.launch(app, launchBounds[savedIndex], iconSize.dp, (iconSize * .24f).dp, false)
                             edit.onRemove(DropTarget.Dock(savedIndex))
                         }
                     }

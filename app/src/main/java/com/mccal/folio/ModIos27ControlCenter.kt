@@ -95,7 +95,7 @@ internal fun Ios27LiquidControlCenter(
 
     val pillHeight = (cell * .72f).coerceIn(50.dp, 62.dp)
     val leftStackHeight = pillHeight * 4 + gap * 3
-    val mediaHeight = (cell * 1.48f).coerceAtLeast(110.dp)
+    val mediaHeight = ((leftStackHeight - gap) / 2f).coerceAtLeast(110.dp)
     val slidersHeight = (leftStackHeight - mediaHeight - gap).coerceAtLeast(cell * 1.4f)
     val columnWidth = (gridWidth - gap) / 2
     val railWidth = 24.dp
@@ -130,7 +130,7 @@ internal fun Ios27LiquidControlCenter(
                     icon = Icons.Rounded.Wifi,
                     label = stringResource(R.string.wi_fi),
                     detail = status.wifiName?.takeIf { wifiOn }
-                        ?: stringResource(if (wifiOn) R.string.state_on else R.string.state_off),
+                        ?: stringResource(if (wifiOn) R.string.cc_connected else R.string.cc_not_connected),
                     on = wifiOn,
                     accent = FolioColors.IosBlue,
                     height = pillHeight,
@@ -142,7 +142,7 @@ internal fun Ios27LiquidControlCenter(
                     icon = Icons.Rounded.SignalCellularAlt,
                     label = stringResource(R.string.cc_mobile_data),
                     detail = status.carrierName?.takeIf { dataOn }
-                        ?: stringResource(if (dataOn) R.string.state_on else R.string.state_off),
+                        ?: stringResource(if (dataOn) R.string.cc_connected else R.string.state_off),
                     on = dataOn,
                     accent = FolioColors.IosGreen,
                     height = pillHeight,
@@ -167,7 +167,7 @@ internal fun Ios27LiquidControlCenter(
                 LiquidCcPill(
                     icon = Icons.Rounded.Sensors,
                     label = stringResource(R.string.cc_quick_share),
-                    detail = stringResource(R.string.cc_quick_share_sub),
+                    detail = stringResource(R.string.cc_receiving_off),
                     on = false,
                     accent = FolioColors.IosBlue,
                     height = pillHeight,
@@ -296,7 +296,7 @@ internal fun Ios27LiquidControlCenter(
                 LiquidCcPill(
                     icon = currentFocus?.icon() ?: Icons.Rounded.DarkMode,
                     label = currentFocus?.name ?: stringResource(R.string.focus),
-                    detail = stringResource(if (currentFocus != null) R.string.state_on else R.string.cc_choose),
+                    detail = if (currentFocus != null) stringResource(R.string.state_on) else "",
                     on = currentFocus != null,
                     accent = currentFocus?.let { Color(it.color) } ?: FolioColors.IosPurple,
                     height = bottomPillH,
@@ -327,11 +327,10 @@ internal fun Ios27LiquidControlCenter(
                 LiquidCcPill(
                     icon = Icons.Rounded.WifiTethering,
                     label = stringResource(R.string.cc_personal_hotspot),
-                    detail = stringResource(R.string.cc_tap_to_open),
+                    detail = stringResource(R.string.state_off),
                     on = false,
                     accent = FolioColors.IosGreen,
                     height = bottomPillH,
-                    showChevron = true,
                     modifier = Modifier.weight(1f),
                 ) { onOpenIntent(hotspotIntent) }
 
@@ -351,11 +350,10 @@ internal fun Ios27LiquidControlCenter(
                 LiquidCcPill(
                     icon = Icons.Rounded.Videocam,
                     label = stringResource(R.string.cc_screen_recording),
-                    detail = stringResource(R.string.cc_tap_to_open),
+                    detail = "",
                     on = false,
                     accent = FolioColors.IosRed,
                     height = bottomPillH,
-                    showChevron = true,
                     modifier = Modifier.weight(1f),
                 ) {
                     onOpenFirst(
@@ -371,7 +369,7 @@ internal fun Ios27LiquidControlCenter(
                 LiquidCcPill(
                     icon = Icons.Rounded.Cast,
                     label = stringResource(R.string.screen_mirroring),
-                    detail = stringResource(R.string.cc_tap_to_open),
+                    detail = stringResource(R.string.state_off),
                     on = false,
                     accent = FolioColors.IosBlue,
                     height = bottomPillH,
@@ -476,7 +474,7 @@ private fun LiquidCcPill(
     )
     val titleColor = if (on) FolioColors.LiquidOnInk else Color.White
     val subtitleColor = if (on) FolioColors.LiquidOnInk.copy(alpha = .66f) else Color.White.copy(alpha = .62f)
-    val stateText = detail ?: stringResource(if (on) R.string.state_on else R.string.state_off)
+    val stateText = detail?.takeIf { it.isNotBlank() } ?: stringResource(if (on) R.string.state_on else R.string.state_off)
 
     Row(
         modifier = modifier

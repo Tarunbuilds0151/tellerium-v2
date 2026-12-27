@@ -165,6 +165,11 @@ internal object FolioColors {
     val LiquidGlassRimCool = Color(0xFFD8E4FF)
     val LiquidMediaSurface = Color(0xFF17181E)
     val LiquidRailSurface = Color(0xFF1C1D24)
+    val WeatherBlueTop = Color(0xFF2872FA)
+    val WeatherBlueMid = Color(0xFF1A57DA)
+    val WeatherBlueBottom = Color(0xFF0E3799)
+    val WeatherSunGold = Color(0xFFFFD426)
+    val LiquidLightCard = Color(0xFFF6F7FB)
 }
 
 /**

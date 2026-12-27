@@ -528,6 +528,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
     private val sourceSchema = runCatching { JSONObject(legacyRaw ?: "{}").optInt("schema", 1) }.getOrDefault(1)
     private var needsMigration = sourceSchema < 2
     private var statePayloadInvalid = false
+    private var ios27Migrated = false
     private val mutable = MutableStateFlow(load())
     val state = mutable.asStateFlow()
     private var undoLayout: Pair<HomeLayout, HomeLayout>? = null
@@ -631,6 +632,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     init {
         launcherApps.registerCallback(callback); refresh()
+        if (ios27Migrated && !readOnly) persistSoon()
         if (!readOnly) FolioSettingsBridge.liveModel = java.lang.ref.WeakReference(this)
     }
 
@@ -1953,8 +1955,39 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             .putBoolean(SettingKeys.SYSTEM_WALLPAPER, s.systemWallpaper).apply()
     }
 
+    private fun migrateIos27Defaults(s: LauncherState): LauncherState {
+        val widgets = if (s.widgetPlacements.any { it.slot == 0 && it.id == CLOCK_WIDGET && it.page == 0 && it.spanX == 2 && it.spanY == 2 }) {
+            s.widgetPlacements.map { if (it.slot == 0) it.copy(id = WEATHER_WIDGET) else it }
+        } else s.widgetPlacements
+        val blocked = widgets.filter { it.page >= 0 }.flatMap { it.coveredIndices() }.toSet()
+        val extraDock = s.dock.drop(MIN_DOCK_SLOTS).filterNotNull()
+        val migratedSlots = extraDock.fold(s.homeSlots) { acc, id ->
+            pinHomeApp(acc, id, pinned = true, blocked = blocked, appRows = BASE_APP_ROWS)
+        }
+        val migratedDock = s.dock.take(MIN_DOCK_SLOTS).let {
+            if (it.size < MIN_DOCK_SLOTS) it + List(MIN_DOCK_SLOTS - it.size) { null } else it
+        }
+        return s.copy(
+            dock = migratedDock,
+            homeSlots = migratedSlots,
+            widgetPlacements = widgets,
+            compact = s.compact.copy(dockPlacement = DockPlacement.BOTTOM, pageTop = true),
+            verticalStatus = false,
+            ccLook = CcLook.LIQUID,
+            homeStrip = HomeStrip.SEARCH,
+            homeRows = BASE_APP_ROWS,
+            statusStyle = s.statusStyle.copy(glyph = StatusGlyph.ICONS),
+            iconShape = IconShape.SQUIRCLE,
+        )
+    }
+
     private fun load(): LauncherState = traced("Folio.decodeState") { runCatching {
-        decodeLauncherState(prefs.getString("state", "{}") ?: "{}", legacyRaw, prefs.getString(DOCK_MIRROR_KEY, null))
+        val loaded = decodeLauncherState(prefs.getString("state", "{}") ?: "{}", legacyRaw, prefs.getString(DOCK_MIRROR_KEY, null))
+        if (!readOnly && !prefs.getBoolean("ios27_defaults_v1", false)) {
+            ios27Migrated = true
+            prefs.edit().putBoolean("ios27_defaults_v1", true).apply()
+            migrateIos27Defaults(loaded)
+        } else loaded
     }.getOrElse {
         statePayloadInvalid = legacyRaw != null
         LauncherState(loading = false, error = getApplication<Application>().getString(
