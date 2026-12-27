@@ -7,4 +7,10 @@
     <string name="cc_low_power_mode" translatable="false">Low Power Mode</string>
     <string name="cc_personal_hotspot" translatable="false">Personal Hotspot</string>
     <string name="cc_screen_recording" translatable="false">Screen Recording</string>
+    <string name="cc_quick_share_sub" translatable="false">Tap to share</string>
+    <string name="cc_audio_output" translatable="false">Audio output</string>
+    <string name="cc_favorite_media" translatable="false">Favorite</string>
+    <string name="cc_open_music" translatable="false">Music player</string>
+    <string name="cc_tap_to_open" translatable="false">Tap to open</string>
+    <string name="cc_choose" translatable="false">Choose</string>
 </resources>

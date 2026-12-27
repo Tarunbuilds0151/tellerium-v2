@@ -160,6 +160,11 @@ internal object FolioColors {
     val IosPurple = Color(0xFFBF5AF2)
     val IosYellow = Color(0xFFFFD60A)
     val IosOrange = Color(0xFFFF9F0A)
+    /** Warm-to-cool specular rim highlights and translucent glass bases for iOS 27 Control Center. */
+    val LiquidGlassRimWarm = Color(0xFFFFEFE2)
+    val LiquidGlassRimCool = Color(0xFFD8E4FF)
+    val LiquidMediaSurface = Color(0xFF17181E)
+    val LiquidRailSurface = Color(0xFF1C1D24)
 }
 
 /**

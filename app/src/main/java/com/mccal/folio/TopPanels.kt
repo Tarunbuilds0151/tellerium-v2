@@ -758,8 +758,8 @@ private val CcLook.edge: androidx.compose.foundation.BorderStroke get() = when (
     CcLook.CLEAR -> androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = .42f), Color.White.copy(alpha = .12f))))
     CcLook.FROSTED -> androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .14f))
     CcLook.SOLID -> FolioGlass.edge
-    // iOS 27 liquid glass: dark translucent pill framed by a crisp white outer border.
-    CcLook.LIQUID -> androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White.copy(alpha = .68f), Color.White.copy(alpha = .24f), Color.White.copy(alpha = .46f))))
+    // iOS 27 liquid glass: dark translucent pill framed by a warm/neutral specular rim highlight.
+    CcLook.LIQUID -> androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(FolioColors.LiquidGlassRimWarm.copy(alpha = .74f), Color.White.copy(alpha = .24f), FolioColors.LiquidGlassRimCool.copy(alpha = .50f))))
 }
 
 /** The width of "00:00" in bold, in em, with air (measured about 2.72 at 112 sp): the time is sized by the room it has. */
@@ -1239,28 +1239,30 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
 
         // The sliders: beside the small controls with four columns, at the end of the top row with six or eight.
         var hold by remember { mutableStateOf<CcHold?>(null) }
-        val brightnessSlider: @Composable (Dp) -> Unit = { height ->
-            TallSlider(if (controls.brightness < .35f) Icons.Rounded.BrightnessLow else Icons.Rounded.LightMode, stringResource(R.string.brightness), controls.brightness, cell, height,
+        val brightnessSliderAt: @Composable (Dp, Dp) -> Unit = { width, height ->
+            TallSlider(if (controls.brightness < .35f) Icons.Rounded.BrightnessLow else Icons.Rounded.LightMode, stringResource(R.string.brightness), controls.brightness, width, height,
                 onStart = { if (!android.provider.Settings.System.canWrite(context)) open(controls.writeSettingsIntent()) }, ticks = options.sliderTicks,
                 onHold = controls::holdBrightness,
                 // Dragging the slider turns Auto off; this says so and turns it back on (v2). It follows the phone's own mode, so it also
                 // changes when automatic brightness is switched somewhere else.
                 // Not while editing: tiles do nothing then, and the minus badge sits where the chip is.
                 badge = if (v2 && controls.autoBrightnessKnown && !edit.active) { alpha ->
-                    AutoBrightnessChip(controls.brightnessAuto, cell, alpha) {
+                    AutoBrightnessChip(controls.brightnessAuto, width, alpha) {
                         if (!android.provider.Settings.System.canWrite(context)) open(controls.writeSettingsIntent()) else controls.setBrightnessAuto(!controls.brightnessAuto)
                     }
                 } else null, onLongPress = if (edit.active) null else { { hold = CcHold.BRIGHTNESS } }) { value ->
                 controls.changeBrightness(value) }
         }
-        val volumeSlider: @Composable (Dp) -> Unit = { height ->
+        val volumeSliderAt: @Composable (Dp, Dp) -> Unit = { width, height ->
             TallSlider(when {
                 controls.volume <= .01f -> Icons.AutoMirrored.Rounded.VolumeOff
                 controls.volume < .5f -> Icons.AutoMirrored.Rounded.VolumeDown
                 else -> Icons.AutoMirrored.Rounded.VolumeUp
-            }, stringResource(R.string.volume), controls.volume, cell, height, ticks = options.sliderTicks, onHold = controls::holdVolume,
+            }, stringResource(R.string.volume), controls.volume, width, height, ticks = options.sliderTicks, onHold = controls::holdVolume,
                 onLongPress = if (edit.active) null else { { hold = CcHold.VOLUME } }) { controls.changeVolume(it) }
         }
+        val brightnessSlider: @Composable (Dp) -> Unit = { height -> brightnessSliderAt(cell, height) }
+        val volumeSlider: @Composable (Dp) -> Unit = { height -> volumeSliderAt(cell, height) }
         val sliders: @Composable (Dp) -> Unit = { height -> brightnessSlider(height); volumeSlider(height) }
 
         // The cards a press and hold on a slider opens (CcHoldCard): the same control wider, with what a tap leaves out.
@@ -1486,14 +1488,16 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                                 gridWidth = gridWidth,
                                 cell = cell,
                                 gap = gap,
+                                panelOpen = panelOpen,
                                 onOpenMedia = playing,
+                                onAudioOutput = { controls.showVolumePanel() },
                                 onOpenIntent = open,
                                 onOpenFirst = openFirst,
                                 onToggleRadio = { shizuku, tile, fallback ->
                                     if (!modToggle(context, shizuku) && (tile == null || !ModQuickToggle.toggle(tile) { open(fallback) })) open(fallback)
                                 },
-                                brightnessSlider = brightnessSlider,
-                                volumeSlider = volumeSlider,
+                                brightnessSlider = brightnessSliderAt,
+                                volumeSlider = volumeSliderAt,
                             )
                         } else {
                         if (first) { if (cols >= 6) Row(horizontalArrangement = Arrangement.spacedBy(gap)) { topBlock(); sliders(span(2)) } else topBlock() }
@@ -1933,7 +1937,7 @@ private fun MediaModule(media: IslandActivity.Media?, modifier: Modifier, cell: 
 
 /** Now Playing (2×2): album art, title and transport controls; or, [slim], one row with the title alone. */
 @Composable
-internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: Dp, onOpen: () -> Unit, slim: Boolean) {
+internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: Dp, onOpen: () -> Unit, slim: Boolean, onOutput: (() -> Unit)? = null) {
     val artAccent = if (LocalTintOptions.current.media) rememberAccent(media?.art) else null
     val tint by androidx.compose.animation.animateColorAsState(mixColor(LocalCcLook.current.tile, artAccent, .45f), label = "music tint")
     val context = LocalContext.current
@@ -1959,19 +1963,29 @@ internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: D
             // Two lines, so "Not Playing" stays whole at large text instead of shortening to "Not Playi…".
             Text(media?.title ?: stringResource(R.string.not_playing), color = if (media != null) Color.White else FolioGlass.secondary,
                 fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        } else Column(Modifier.fillMaxSize().padding(top = cell * .16f), verticalArrangement = Arrangement.SpaceBetween) {
+        } else Column(Modifier.fillMaxSize().padding(top = cell * .14f), verticalArrangement = Arrangement.SpaceBetween) {
             // The sides are padded row by row: the transport row below runs the full width, so each of its three controls is a third of the tile.
-            Row(Modifier.padding(horizontal = cell * .16f), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(cell * .58f).clip(RoundedCornerShape(cell * .13f)).background(FolioGlass.raised), contentAlignment = Alignment.Center) {
+            val artSize = if (onOutput != null) (cell * .48f).coerceAtMost(38.dp) else cell * .58f
+            Row(Modifier.padding(horizontal = cell * .14f), verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(artSize).clip(RoundedCornerShape(artSize * .24f)).background(FolioGlass.raised), contentAlignment = Alignment.Center) {
                     val image = media?.art ?: media?.icon
                     if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Icon(Icons.Rounded.MusicNote, null, tint = FolioGlass.secondary, modifier = Modifier.size(cell * .26f))
+                    else Icon(Icons.Rounded.MusicNote, null, tint = FolioGlass.secondary, modifier = Modifier.size(artSize * .48f))
                 }
-                Spacer(Modifier.width(cell * .1f))
+                Spacer(Modifier.width(cell * .08f))
                 Column(Modifier.weight(1f)) {
                     Text(media?.title ?: stringResource(R.string.not_playing), color = if (media != null) Color.White else FolioGlass.secondary,
-                        fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = if (media == null) 2 else 1, overflow = TextOverflow.Ellipsis)
                     media?.subtitle?.let { Text(it, color = FolioGlass.secondary, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                if (onOutput != null) {
+                    Spacer(Modifier.width(4.dp))
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f))
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.cc_audio_output), onClick = onOutput)
+                        .semantics { contentDescription = context.getString(R.string.cc_audio_output) },
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Cast, null, tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(14.dp))
+                    }
                 }
             }
             if (media != null) Box(Modifier.padding(horizontal = cell * .16f)) { MediaScrubber(media, artAccent?.let { Color(vividTint(it.toArgb())) }) } else Spacer(Modifier.height(1.dp))
@@ -2111,8 +2125,9 @@ private fun Modifier.mediaSeekable(media: IslandActivity.Media, duration: Long, 
 @Composable
 private fun Module(modifier: Modifier, color: Color? = null, content: @Composable BoxScope.() -> Unit) {
     val look = LocalCcLook.current
-    Box(modifier.clip(RoundedCornerShape(26.dp)).background(color ?: look.tile)
-        .border(look.edge, RoundedCornerShape(26.dp)).ccGloss(look, RoundedCornerShape(26.dp)), content = content)
+    val shape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
+    Box(modifier.clip(shape).background(color ?: look.tile)
+        .border(look.edge, shape).ccGloss(look, shape), content = content)
 }
 
 /**
@@ -2242,9 +2257,10 @@ private fun TallSlider(icon: ImageVector, label: String, value: Float, width: Dp
     val scrubScaleY by androidx.compose.animation.core.animateFloatAsState(if (dragging && !LocalReduceMotion.current) 1.025f else 1f,
         FolioMotion.spring(if (dragging) PressFeedback.LIQUID_PRESS else PressFeedback.LIQUID_RELEASE), label = "slider swell y")
     val holdLabel = stringResource(R.string.cc_show_options)
-    val sliderShape = RoundedCornerShape(width * .36f)
-    Box(Modifier.size(width, height).graphicsLayer { scaleX = scrubScaleX; scaleY = scrubScaleY }.clip(sliderShape).background(LocalCcLook.current.tile)
-        .border(LocalCcLook.current.edge, sliderShape).ccGloss(LocalCcLook.current, sliderShape)
+    val look = LocalCcLook.current
+    val sliderShape = RoundedCornerShape(if (look == CcLook.LIQUID) width * .5f else width * .36f)
+    Box(Modifier.size(width, height).graphicsLayer { scaleX = scrubScaleX; scaleY = scrubScaleY }.clip(sliderShape).background(look.tile)
+        .border(look.edge, sliderShape).ccGloss(look, sliderShape)
         // A press and hold that does not move opens the control's card; a drag that starts first cancels it.
         .then(if (onLongPress == null) Modifier else Modifier.pointerInput(Unit) {
             detectTapGestures(onLongPress = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() })
