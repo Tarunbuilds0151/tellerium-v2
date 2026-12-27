@@ -332,7 +332,7 @@ enum class LayoutScreen { COVER, INNER, INNER_UPRIGHT }
  * the free space at the bottom). A phone-size window starts with the page at the top; the open screens keep the page centered. A saved
  * layout keeps what it has, and Reset this layout goes back to this.
  */
-fun defaultPreset(screen: LayoutScreen): LayoutPreset = if (screen == LayoutScreen.COVER) LayoutPreset(pageTop = true) else LayoutPreset()
+fun defaultPreset(screen: LayoutScreen): LayoutPreset = if (screen == LayoutScreen.COVER) LayoutPreset(pageTop = true, dockPlacement = DockPlacement.BOTTOM) else LayoutPreset()
 
 /** The one rule for which layout a window of this size gets; Home, Discover and Settings all ask it. */
 fun layoutScreenFor(widthDp: Float, heightDp: Float, classScale: Float = 1f): LayoutScreen =

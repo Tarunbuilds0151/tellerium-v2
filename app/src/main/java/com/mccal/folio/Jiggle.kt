@@ -144,16 +144,19 @@ internal fun JigglePill(label: String, icon: ImageVector? = null, description: S
     }
 }
 
-/** iOS 16+ Home "Search" capsule that sits where the page dots are. */
+/** iOS 27 translucent liquid-glass "Search" capsule floating directly above the dock. */
 @Composable
 internal fun HomeSearchPill(onClick: () -> Unit) {
     val ink = LocalHomeInk.current
-    Row(Modifier.heightIn(min = 30.dp).clip(CircleShape).background(if (ink.dark) Color.White.copy(alpha = .45f) else Color.White.copy(alpha = .2f))
-        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.search), onClick = onClick)
-        .padding(horizontal = FolioSpace.COMFY.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Search, null, tint = ink.primary, modifier = Modifier.size(15.dp))
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Row(Modifier.heightIn(min = 32.dp).liquidPress(source, depth = .94f).clip(CircleShape)
+        .liquidDockGlass(CircleShape, onLight = ink.dark, strength = .92f)
+        .clickable(interactionSource = source, indication = null, role = Role.Button,
+            onClickLabel = stringResource(R.string.search), onClick = onClick)
+        .padding(horizontal = FolioSpace.COMFY.dp + 2.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Search, null, tint = ink.primary.copy(alpha = .92f), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(5.dp))
-        Text(stringResource(R.string.search), color = ink.primary, fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.Medium)
+        Text(stringResource(R.string.search), color = ink.primary.copy(alpha = .92f), fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.Medium, letterSpacing = (-.1).sp)
     }
 }
 

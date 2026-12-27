@@ -27,7 +27,7 @@ class FullWidthRestoreTest {
     }
 
     @Test fun `with two screens in it, the Side Bar waits for the last one`() {
-        val mine = LauncherState()
+        val mine = LauncherState(verticalStatus = true)
         val both = mine.withFullWidthHome(LayoutScreen.COVER, true).withFullWidthHome(LayoutScreen.INNER, true)
         val oneOff = both.withFullWidthHome(LayoutScreen.COVER, false)
         assertFalse("the inner screen is still full width", oneOff.verticalStatus)
@@ -58,7 +58,7 @@ class FullWidthRestoreTest {
     }
 
     @Test fun `merging the upright layout back forgets it, and the Side Bar returns when nothing else is in it`() {
-        val state = LauncherState(portrait = LayoutPreset()).withFullWidthHome(LayoutScreen.INNER_UPRIGHT, true)
+        val state = LauncherState(portrait = LayoutPreset(), verticalStatus = true).withFullWidthHome(LayoutScreen.INNER_UPRIGHT, true)
         assertFalse(state.verticalStatus)
         val merged = state.copy(portrait = null).withoutFullWidthEntry(LayoutScreen.INNER_UPRIGHT)
         assertTrue(merged.verticalStatus)

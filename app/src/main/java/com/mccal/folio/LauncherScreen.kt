@@ -1370,7 +1370,11 @@ fun LauncherScreen(
                         onToggleView = { model.setLibraryCategories(!state.libraryCategories) })
                 }
             }
-            if (!dockAwayForToday && !dockAwayForLibrary) OwnMethod { Box((if (geometry.horizontalDock) (if (hinge?.active == true && hinge.vertical)
+            val iosBottomDock = geometry.horizontalDock && !geometry.dockBesideRail
+            if (!dockAwayForToday && !dockAwayForLibrary) OwnMethod {
+                val dockShape = if (geometry.horizontalDock) RoundedCornerShape(32.dp) else RoundedCornerShape(FolioRadius.RAIL.dp)
+                val homeInk = LocalHomeInk.current
+                Box((if (geometry.horizontalDock) (if (hinge?.active == true && hinge.vertical)
                     // Half folded like a book: the bar sits centered on the trailing half, off the hinge.
                     Modifier.align(Alignment.BottomEnd).padding(end = ((contentWidth / 2 - dockBarWidthShown) / 2).coerceAtLeast(0.dp))
                 else if (geometry.dockBesideRail)
@@ -1379,7 +1383,7 @@ fun LauncherScreen(
                         .padding(start = if (state.leftHanded) 0.dp else ((pagerWidth + FolioSpace.LARGE.dp - dockBarWidthShown) / 2).coerceAtLeast(0.dp),
                             end = if (state.leftHanded) ((pagerWidth + FolioSpace.LARGE.dp - dockBarWidthShown) / 2).coerceAtLeast(0.dp) else 0.dp)
                     else Modifier.align(Alignment.BottomCenter))
-                    .padding(bottom = controlsSpace + FolioSpace.SMALL.dp + caseFitInset)
+                    .padding(bottom = (if (iosBottomDock) FolioSpace.SMALL.dp else controlsSpace + FolioSpace.SMALL.dp) + caseFitInset)
                     .width(dockBarWidthShown).height(geometry.dockBarHeight.dp)
                 else Modifier.align(railTop(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).offset(y = dockTopShown.dp)
                     .width(preset.dockWidth.dp).height(dockRailHeightShown.dp)).graphicsLayer {
@@ -1405,8 +1409,11 @@ fun LauncherScreen(
                     // Composite the stationary dock independently of the shared pager layer (not while magnifying: it would clip).
                     compositingStrategy = if (state.dockMagnify) androidx.compose.ui.graphics.CompositingStrategy.Auto
                         else androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                }.background(Glass.copy(alpha = state.statusStyle.railGlass), RoundedCornerShape(FolioRadius.RAIL.dp))
-                .border(1.dp, LocalGlassLook.current.outlineColor, RoundedCornerShape(FolioRadius.RAIL.dp)).testTag("dock")) {
+                }.then(
+                    if (geometry.horizontalDock) Modifier.clip(dockShape).liquidDockGlass(dockShape, onLight = homeInk.dark)
+                    else Modifier.background(Glass.copy(alpha = state.statusStyle.railGlass), dockShape)
+                        .border(1.dp, LocalGlassLook.current.outlineColor, dockShape)
+                ).testTag("dock")) {
                 Column(if (geometry.horizontalDock) (if (dockBarScrolls) Modifier.fillMaxHeight().horizontalEdgeFade(dockBarScroll).horizontalScroll(dockBarScroll) else Modifier.fillMaxSize()).padding(horizontal = FolioSpace.SMALL.dp) else Modifier.padding(vertical = FolioSpace.SMALL.dp).edgeFade(dockScroll).verticalScroll(dockScroll)) {
                     DockAppColumn(if (geometry.horizontalDock) shownDock else shownDock.take(geometry.dockShownSlots), if (geometry.horizontalDock) previewLayout.dock else previewLayout.dock.take(geometry.dockShownSlots), appsById, dockPitchShown,
                         geometry.dockIcon, drag, insertionTarget,
@@ -1420,14 +1427,17 @@ fun LauncherScreen(
             // over that page's widgets rather than under the Home it belongs to (reported 20 Sep 2026). The extra
             // page's width is held out of the row, leaving it centred on Home on both screens.
             val besideHome = if (geometry.expanded) panelWidth.coerceAtLeast(0.dp) else 0.dp
-            OwnMethod { Column(Modifier.align(if (state.leftHanded) Alignment.BottomEnd else Alignment.BottomStart).width(pagerWidth)
+            OwnMethod { Column(Modifier.align(if (iosBottomDock) Alignment.BottomCenter else if (state.leftHanded) Alignment.BottomEnd else Alignment.BottomStart)
+                .then(if (iosBottomDock) Modifier.fillMaxWidth() else Modifier.width(pagerWidth))
                 .onSizeChanged { bottomControlsHeight = with(density) { it.height.toDp() } }
                 // In edit mode the page is pushed down for the bar, so these controls drop a little to stay clear of the last row.
                 // Not on a window whose page scrolls: the last row is reached by scrolling, and a dropped shelf would run into the
                 // system gesture bar and sit under a widget's remove badge.
                 .offset(y = animateDpAsState(if (!homeEdit.active || geometry.controlShelf) 0.dp else if (geometry.expanded) JIGGLE_BAR_CONTROLS_DROP else JIGGLE_BAR_CONTROLS_DROP_FOLDED, label = "controls drop").value)
-                .padding(start = if (state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
-                    end = if (state.leftHanded) besideHome + FolioSpace.LARGE.dp else 0.dp, bottom = FolioSpace.SNUG.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                .padding(start = if (iosBottomDock || state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
+                    end = if (iosBottomDock || !state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
+                    bottom = if (iosBottomDock) geometry.dockBarHeight.dp + FolioSpace.COMPACT.dp + caseFitInset else FolioSpace.SNUG.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!isDefaultHome && !homeEdit.active && !drag.active) PreviewBar(onUseAsHome = { sheet = ""; onMakeDefault() },
                     onExit = { launcherActivity.moveTaskToBack(true) })
                 // A page that scrolls runs under these controls, so on such a window they rest on a glass shelf tinted against Home's

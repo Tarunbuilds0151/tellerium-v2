@@ -118,7 +118,7 @@ data class LauncherState(
     val portrait: LayoutPreset? = null,
     val expanded: LayoutPreset = LayoutPreset(),
     val labels: Boolean = true,
-    val verticalStatus: Boolean = true,
+    val verticalStatus: Boolean = false,
     /**
      * What Full-Width Home replaced, so turning it off puts it back: the dock placement of each screen it was turned on
      * for (by [LayoutScreen] name) and whether the status Side Bar was showing ("status"). Empty when it is off.
@@ -211,7 +211,7 @@ data class LauncherState(
     /** Control Center sits under the top left corner on a wide window (left handed); [ccCentered] wins when both are set. */
     val ccLeft: Boolean = false,
     /** How Control Center's tiles are drawn: Clear glass, Frosted or Solid. */
-    val ccLook: CcLook = CcLook.CLEAR,
+    val ccLook: CcLook = CcLook.LIQUID,
     /** Control Center's pages, sliders and tap behavior (FeatureGate.CC_SETTINGS_V2); the defaults are what it always did. */
     val ccOptions: CcOptions = CcOptions(),
     /** Unfolded: iPad-style Notification Center (clock left, notifications right). */
@@ -2124,7 +2124,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         googleSearch = j.optBoolean("googleSearch", true),
         labels = j.optBoolean("labels", true), compact = preset("compact", defaultPreset(LayoutScreen.COVER)),
         expanded = preset("expanded", LayoutPreset()), fullWidthRestore = j.optJSONObject("fullWidthRestore")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) }.filterValues(String::isNotBlank) }.orEmpty(),
-        portrait = j.optJSONObject("portrait")?.let { preset("portrait", LayoutPreset()) }, verticalStatus = j.optBoolean("verticalStatus", true),
+        portrait = j.optJSONObject("portrait")?.let { preset("portrait", LayoutPreset()) }, verticalStatus = j.optBoolean("verticalStatus", false),
         leftHanded = j.optBoolean("leftHanded", false),
         hiddenApps = j.optJSONArray("hiddenApps")?.let { a -> (0 until a.length()).map(a::getString).toSet() } ?: emptySet(),
         island = j.optBoolean("island", true),
@@ -2171,7 +2171,7 @@ internal fun decodeLauncherState(raw: String, legacyRaw: String?, dockMirror: St
         ccSize = runCatching { PanelSize.valueOf(j.optString("ccSize")) }.getOrDefault(PanelSize.STANDARD),
         ccCentered = j.optBoolean("ccCentered", false),
         ccLeft = j.optBoolean("ccLeft", false),
-        ccLook = runCatching { CcLook.valueOf(j.optString("ccLook")) }.getOrDefault(CcLook.CLEAR),
+        ccLook = runCatching { CcLook.valueOf(j.optString("ccLook")) }.getOrDefault(CcLook.LIQUID),
         ccOptions = CcOptions.read(j),
         ncLayout = ncLayoutFrom(j.optString("ncLayout").ifEmpty { null }, if (j.has("ncSplit")) j.optBoolean("ncSplit") else null),
         shadeOverApps = j.optBoolean("shadeOverApps", false),

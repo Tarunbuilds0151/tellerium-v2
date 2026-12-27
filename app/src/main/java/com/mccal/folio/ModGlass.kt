@@ -45,27 +45,87 @@ internal fun Modifier.liquidGlassTile(shape: Shape, onLight: Boolean): Modifier 
     val w = size.width; val h = size.height
     val ink = if (onLight) Color.Black else Color.White
     val body = Brush.verticalGradient(
-        if (onLight) listOf(Color.Black.copy(alpha = .07f), Color.Black.copy(alpha = .12f))
-        else listOf(Color.White.copy(alpha = .25f), Color.White.copy(alpha = .13f)))
-    val bloom = Brush.radialGradient(listOf(Color.White.copy(alpha = if (onLight) .22f else .14f), Color.Transparent),
-        center = Offset(w * .28f, h * .2f), radius = max(w, h) * .62f)
-    val stroke = max(1f, w / 64f)
-    // Light from the top-left: bright on that corner, gone by the middle of the sides, a faint bounce at bottom-right.
+        if (onLight) listOf(Color.Black.copy(alpha = .08f), Color.Black.copy(alpha = .16f))
+        else listOf(Color.White.copy(alpha = .28f), Color.White.copy(alpha = .11f)))
+    val bloom = Brush.radialGradient(listOf(Color.White.copy(alpha = if (onLight) .28f else .22f), Color.Transparent),
+        center = Offset(w * .26f, h * .16f), radius = max(w, h) * .68f)
+    val stroke = max(1.1f, w / 52f)
+    // iOS 27 liquid-glass rim: bright top-left specular catch fading across sides with a crisp bottom-right bounce.
     val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = if (onLight) .75f else .55f),
-        .38f to Color.White.copy(alpha = 0f),
-        .7f to Color.White.copy(alpha = 0f),
-        1f to ink.copy(alpha = if (onLight) .1f else .2f),
+        0f to Color.White.copy(alpha = if (onLight) .85f else .78f),
+        .32f to Color.White.copy(alpha = if (onLight) .18f else .14f),
+        .68f to Color.White.copy(alpha = .03f),
+        1f to ink.copy(alpha = if (onLight) .24f else .38f),
         start = Offset(0f, 0f), end = Offset(w, h))
-    // A thin inner shade along the bottom so the tile reads as thick glass rather than a flat sticker.
-    val foot = Brush.verticalGradient(0f to Color.Transparent, .78f to Color.Transparent, 1f to Color.Black.copy(alpha = if (onLight) .06f else .12f))
-    // Filled paths rather than clipped rects: no stencil clip per icon per frame. The icon is clipped to its shape by its
-    // caller already, so the rim's outer half never shows.
+    val foot = Brush.verticalGradient(0f to Color.Transparent, .72f to Color.Transparent, 1f to Color.Black.copy(alpha = if (onLight) .09f else .18f))
     val rimStroke = Stroke(stroke * 2f)
     onDrawWithContent {
         drawPath(path, body)
         drawPath(path, bloom)
         drawPath(path, foot)
+        drawContent()
+        drawPath(path, rim, style = rimStroke)
+    }
+}
+
+/**
+ * Subtle iOS 27 liquid-glass bevel and top specular catch drawn over standard rounded-square app icons.
+ * Cached per size with zero clip paths and zero per-frame allocations.
+ */
+internal fun Modifier.iosIconRim(shape: Shape): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = Path().apply { addOutline(outline) }
+    val w = size.width; val h = size.height
+    val sheen = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = .16f),
+        .28f to Color.White.copy(alpha = .04f),
+        .5f to Color.Transparent,
+        .86f to Color.Transparent,
+        1f to Color.Black.copy(alpha = .12f),
+    )
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = .48f),
+        .35f to Color.White.copy(alpha = .10f),
+        .7f to Color.White.copy(alpha = .04f),
+        1f to Color.White.copy(alpha = .24f),
+        start = Offset(0f, 0f), end = Offset(w, h),
+    )
+    val rimStroke = Stroke(max(1f, w / 60f) * 2f)
+    onDrawWithContent {
+        drawContent()
+        drawPath(path, sheen)
+        drawPath(path, rim, style = rimStroke)
+    }
+}
+
+/**
+ * iOS 27 floating liquid-glass capsule for the bottom dock and Search pill:
+ * dark translucent body, upper specular sheen, and crisp outer white edge highlight.
+ */
+internal fun Modifier.liquidDockGlass(shape: Shape, onLight: Boolean = false, strength: Float = 1f): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = Path().apply { addOutline(outline) }
+    val w = size.width; val h = size.height
+    val fill = Brush.verticalGradient(
+        if (onLight) listOf(Color.White.copy(alpha = .54f), Color.White.copy(alpha = .38f))
+        else listOf(Color(0xFF1A1B20).copy(alpha = .52f), Color(0xFF101114).copy(alpha = .62f)),
+    )
+    val sheen = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = (if (onLight) .38f else .22f) * strength),
+        .38f to Color.White.copy(alpha = .04f * strength),
+        1f to Color.Transparent,
+    )
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = (if (onLight) .85f else .68f) * strength),
+        .45f to Color.White.copy(alpha = .20f * strength),
+        .8f to Color.White.copy(alpha = .12f * strength),
+        1f to Color.White.copy(alpha = (if (onLight) .55f else .42f) * strength),
+        start = Offset(0f, 0f), end = Offset(w, h),
+    )
+    val rimStroke = Stroke(max(1f, 1.15.dp.toPx()))
+    onDrawWithContent {
+        drawPath(path, fill)
+        drawPath(path, sheen)
         drawContent()
         drawPath(path, rim, style = rimStroke)
     }

@@ -250,19 +250,21 @@ private fun AppIconFor(app: AppEntry, contentDescription: String?, modifier: Mod
     val badgeCount = if (!badge || look.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else LocalBadgeCounts.current[badgeKey] ?: 0
     val badgeStyle = badgeShape(look.badges, badgeKey in LocalBadgeDots.current)
     Box(modifier.semantics { contentDescription?.let { this.contentDescription = it } }) {
+        val iconShape = clipShape ?: RoundedCornerShape(22)
         val fill = Modifier.fillMaxSize().then(if (clipShape != null) Modifier.clip(clipShape) else Modifier)
+        val glossedFill = fill.iosIconRim(iconShape)
         // App icon bitmaps carry a small transparent margin; inset the drawn live icons to the same visual size.
         when {
             // Real icons come masked; a picture is a plain square, so with no shape to clip to it gets the usual rounded corners.
-            picture != null -> { val shown = remember(picture) { picture!!.asImageBitmap() }; Image(shown, null, if (clipShape != null) fill else Modifier.fillMaxSize().clip(RoundedCornerShape(22))) }
-            liveKind == LiveIcons.Kind.CALENDAR -> BoxWithConstraints(Modifier.fillMaxSize()) { CalendarIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier), palette) }
-            liveKind == LiveIcons.Kind.CLOCK -> BoxWithConstraints(Modifier.fillMaxSize()) { ClockIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier), palette) }
-            look.style == IconStyle.CLEAR -> ClearIcon(src, packIcon, fill, clipShape ?: RoundedCornerShape(22))
+            picture != null -> { val shown = remember(picture) { picture!!.asImageBitmap() }; Image(shown, null, (if (clipShape != null) fill else Modifier.fillMaxSize().clip(RoundedCornerShape(22))).iosIconRim(iconShape)) }
+            liveKind == LiveIcons.Kind.CALENDAR -> BoxWithConstraints(Modifier.fillMaxSize()) { CalendarIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier).iosIconRim(iconShape), palette) }
+            liveKind == LiveIcons.Kind.CLOCK -> BoxWithConstraints(Modifier.fillMaxSize()) { ClockIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier).iosIconRim(iconShape), palette) }
+            look.style == IconStyle.CLEAR -> ClearIcon(src, packIcon, fill, iconShape)
             else -> {
                 val source = packIcon ?: src.icon
                 val bitmap = remember(source) { source.asImageBitmap() }
                 val filter = remember(look.style, look.tint) { filterFor(look) }
-                Image(bitmap, null, fill, colorFilter = filter)
+                Image(bitmap, null, glossedFill, colorFilter = filter)
             }
         }
         val pop = rememberBadgeAppeared(badgeCount)
