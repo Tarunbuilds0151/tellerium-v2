@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.sp
  * - Bottom 2-column grid: Focus, Low Power Mode, Personal Hotspot, Airplane Mode, Screen Recording, Screen Mirroring.
  */
 
-private val LiquidPillFillOff = Color(0xFF13141A).copy(alpha = .58f)
+private val LiquidPillFillOff = FolioColors.LiquidPillOff.copy(alpha = .58f)
 private val LiquidPillBorder = Brush.linearGradient(
     listOf(Color.White.copy(alpha = .70f), Color.White.copy(alpha = .24f), Color.White.copy(alpha = .48f))
 )
@@ -117,7 +117,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.wi_fi),
                     detail = if (wifiOn) status.wifiName ?: stringResource(R.string.state_on) else stringResource(R.string.state_off),
                     on = wifiOn,
-                    accent = Color(0xFF0A84FF),
+                    accent = FolioColors.IosBlue,
                     height = pillHeight,
                     onLongClick = { onOpenIntent(wifiIntent) },
                 ) { onToggleRadio(ModShizuku.Radio.WIFI, ModQuickToggle.Tile.WIFI, wifiIntent) }
@@ -127,7 +127,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.cc_mobile_data),
                     detail = if (dataOn) status.carrierName ?: stringResource(R.string.state_on) else stringResource(R.string.state_off),
                     on = dataOn,
-                    accent = Color(0xFF30D158),
+                    accent = FolioColors.IosGreen,
                     height = pillHeight,
                     onLongClick = { onOpenIntent(dataIntent) },
                 ) { onToggleRadio(ModShizuku.Radio.MOBILE_DATA, ModQuickToggle.Tile.MOBILE_DATA, dataIntent) }
@@ -137,7 +137,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.bluetooth),
                     detail = stringResource(if (bluetoothOn) R.string.state_on else R.string.state_off),
                     on = bluetoothOn,
-                    accent = Color(0xFF0A84FF),
+                    accent = FolioColors.IosBlue,
                     height = pillHeight,
                     onLongClick = { onOpenIntent(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 ) {
@@ -150,7 +150,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.cc_quick_share),
                     detail = stringResource(R.string.cc_quick_share),
                     on = false,
-                    accent = Color(0xFF0A84FF),
+                    accent = FolioColors.IosBlue,
                     height = pillHeight,
                     onLongClick = { onOpenIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS)) },
                 ) { openQuickShare(context, onOpenIntent) }
@@ -196,7 +196,7 @@ internal fun Ios27LiquidControlCenter(
                 icon = Icons.Rounded.FlashlightOn,
                 label = stringResource(R.string.flashlight),
                 on = controls.torchOn,
-                accent = Color(0xFF0A84FF),
+                accent = FolioColors.IosBlue,
                 size = circleSize,
                 modifier = Modifier.weight(1f),
             ) { controls.toggleTorch() }
@@ -205,7 +205,7 @@ internal fun Ios27LiquidControlCenter(
                 icon = Icons.Rounded.ScreenLockRotation,
                 label = stringResource(R.string.rotation_lock),
                 on = controls.rotationLocked,
-                accent = Color(0xFFFF453A),
+                accent = FolioColors.IosRed,
                 size = circleSize,
                 modifier = Modifier.weight(1f),
             ) { if (!controls.toggleRotationLock()) onOpenIntent(controls.writeSettingsIntent()) }
@@ -214,7 +214,7 @@ internal fun Ios27LiquidControlCenter(
                 icon = Icons.Rounded.GraphicEq,
                 label = stringResource(R.string.cc_music_recognition),
                 on = false,
-                accent = Color(0xFF0A84FF),
+                accent = FolioColors.IosBlue,
                 size = circleSize,
                 modifier = Modifier.weight(1f),
             ) { openMusicRecognition(context, onOpenFirst) }
@@ -222,11 +222,12 @@ internal fun Ios27LiquidControlCenter(
 
         // Optional Focus picker sheet expanded inline when Focus pill is tapped.
         if (focusOpen && focusModes.isNotEmpty()) {
+            val focusCardShape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
             Column(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                modifier = Modifier.fillMaxWidth().clip(focusCardShape)
                     .background(LiquidPillFillOff)
-                    .border(1.dp, LiquidPillBorder, RoundedCornerShape(26.dp))
-                    .glossyGlass(RoundedCornerShape(26.dp), .85f)
+                    .border(1.dp, LiquidPillBorder, focusCardShape)
+                    .glossyGlass(focusCardShape, .85f)
                     .padding(vertical = FolioSpace.SMALL.dp),
             ) {
                 focusModes.forEach { mode ->
@@ -256,7 +257,7 @@ internal fun Ios27LiquidControlCenter(
                     label = currentFocus?.name ?: stringResource(R.string.focus),
                     detail = if (currentFocus != null) stringResource(R.string.state_on) else null,
                     on = currentFocus != null,
-                    accent = currentFocus?.let { Color(it.color) } ?: Color(0xFFBF5AF2),
+                    accent = currentFocus?.let { Color(it.color) } ?: FolioColors.IosPurple,
                     height = bottomPillH,
                     modifier = Modifier.weight(1f),
                     onLongClick = { if (focusModes.isNotEmpty()) focusOpen = !focusOpen },
@@ -273,7 +274,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.cc_low_power_mode),
                     detail = stringResource(if (controls.powerSaveOn) R.string.state_on else R.string.state_off),
                     on = controls.powerSaveOn,
-                    accent = Color(0xFFFFD60A),
+                    accent = FolioColors.IosYellow,
                     height = bottomPillH,
                     modifier = Modifier.weight(1f),
                     onLongClick = { onOpenIntent(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) },
@@ -286,7 +287,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.cc_personal_hotspot),
                     detail = null,
                     on = false,
-                    accent = Color(0xFF30D158),
+                    accent = FolioColors.IosGreen,
                     height = bottomPillH,
                     modifier = Modifier.weight(1f),
                 ) { onOpenIntent(hotspotIntent) }
@@ -296,7 +297,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.airplane_mode_2),
                     detail = stringResource(if (status.airplane) R.string.state_on else R.string.state_off),
                     on = status.airplane,
-                    accent = Color(0xFFFF9F0A),
+                    accent = FolioColors.IosOrange,
                     height = bottomPillH,
                     modifier = Modifier.weight(1f),
                     onLongClick = { onOpenIntent(airplaneIntent) },
@@ -309,7 +310,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.cc_screen_recording),
                     detail = null,
                     on = false,
-                    accent = Color(0xFFFF453A),
+                    accent = FolioColors.IosRed,
                     height = bottomPillH,
                     modifier = Modifier.weight(1f),
                 ) {
@@ -328,7 +329,7 @@ internal fun Ios27LiquidControlCenter(
                     label = stringResource(R.string.screen_mirroring),
                     detail = null,
                     on = false,
-                    accent = Color(0xFF0A84FF),
+                    accent = FolioColors.IosBlue,
                     height = bottomPillH,
                     modifier = Modifier.weight(1f),
                 ) { onOpenFirst(R.string.screen_mirroring, listOf(Intent(Settings.ACTION_CAST_SETTINGS))) }
@@ -370,8 +371,8 @@ private fun LiquidCcPill(
         if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
         label = "liquid cc badge bg",
     )
-    val titleColor = if (on) Color(0xFF111114) else Color.White
-    val subtitleColor = if (on) Color(0xFF111114).copy(alpha = .66f) else Color.White.copy(alpha = .62f)
+    val titleColor = if (on) FolioColors.LiquidOnInk else Color.White
+    val subtitleColor = if (on) FolioColors.LiquidOnInk.copy(alpha = .66f) else Color.White.copy(alpha = .62f)
     val stateText = detail ?: stringResource(if (on) R.string.state_on else R.string.state_off)
 
     Row(
@@ -458,7 +459,8 @@ private fun LiquidCcCircleButton(
         if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
         label = "liquid cc circle bg",
     )
-    val ink = if (on) (if (accent == Color.White) Color(0xFF111114) else accent) else Color.White
+    val ink = if (on) (if (accent == Color.White) FolioColors.LiquidOnInk else accent) else Color.White
+    val stateText = stringResource(if (on) R.string.state_on else R.string.state_off)
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
@@ -477,7 +479,7 @@ private fun LiquidCcCircleButton(
                 }
                 .semantics {
                     contentDescription = label
-                    stateDescription = if (on) "On" else "Off"
+                    stateDescription = stateText
                 },
             contentAlignment = Alignment.Center,
         ) {

@@ -1372,7 +1372,7 @@ fun LauncherScreen(
             }
             val iosBottomDock = geometry.horizontalDock && !geometry.dockBesideRail
             if (!dockAwayForToday && !dockAwayForLibrary) OwnMethod {
-                val dockShape = if (geometry.horizontalDock) RoundedCornerShape(32.dp) else RoundedCornerShape(FolioRadius.RAIL.dp)
+                val dockShape = if (geometry.horizontalDock) RoundedCornerShape(FolioRadius.LIQUID_DOCK.dp) else RoundedCornerShape(FolioRadius.RAIL.dp)
                 val homeInk = LocalHomeInk.current
                 Box((if (geometry.horizontalDock) (if (hinge?.active == true && hinge.vertical)
                     // Half folded like a book: the bar sits centered on the trailing half, off the hinge.

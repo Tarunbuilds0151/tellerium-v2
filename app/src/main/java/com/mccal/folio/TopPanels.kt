@@ -741,7 +741,7 @@ internal fun ccPageSpecs(controlsPages: Int, extra: List<CcPage>): List<CcPageSp
 
 private val CcLook.tile: Color
     @Composable get() = when (this) {
-        CcLook.LIQUID -> Color(0xFF14151A).copy(alpha = .58f)
+        CcLook.LIQUID -> FolioColors.LiquidCcTile.copy(alpha = .58f)
         CcLook.CLEAR -> {
             // The tile's black and white fills as one color: black first, then white over it (see CcGlassTone).
             val t = LocalCcTone.current

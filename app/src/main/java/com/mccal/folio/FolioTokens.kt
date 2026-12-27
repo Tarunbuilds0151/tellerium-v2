@@ -148,6 +148,18 @@ internal object FolioColors {
     val SecondaryLabelOnLight = Color(0xFF6C6C70)
     /** Supporting text on dark glass and sheets. */
     val SecondaryLabel = Color.White.copy(alpha = .62f)
+    /** iOS 27 liquid-glass surfaces and crisp active-tile ink/accents. */
+    val LiquidDockTop = Color(0xFF1A1B20)
+    val LiquidDockBottom = Color(0xFF101114)
+    val LiquidPillOff = Color(0xFF13141A)
+    val LiquidCcTile = Color(0xFF14151A)
+    val LiquidOnInk = Color(0xFF111114)
+    val IosBlue = Color(0xFF0A84FF)
+    val IosGreen = Color(0xFF30D158)
+    val IosRed = Color(0xFFFF453A)
+    val IosPurple = Color(0xFFBF5AF2)
+    val IosYellow = Color(0xFFFFD60A)
+    val IosOrange = Color(0xFFFF9F0A)
 }
 
 /**
@@ -219,6 +231,9 @@ internal object FolioRadius {
     const val SEGMENT = 9
     /** A segmented control's thumb: the track's radius minus its 2 dp inset, so the corners stay concentric (DES-8). */
     const val SEGMENT_THUMB = 7
+    /** Floating iOS 27 bottom dock capsule and liquid-glass Control Center card radii. */
+    const val LIQUID_DOCK = 32
+    const val LIQUID_CARD = 26
 }
 
 /**

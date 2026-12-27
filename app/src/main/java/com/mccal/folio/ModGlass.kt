@@ -108,7 +108,7 @@ internal fun Modifier.liquidDockGlass(shape: Shape, onLight: Boolean = false, st
     val w = size.width; val h = size.height
     val fill = Brush.verticalGradient(
         if (onLight) listOf(Color.White.copy(alpha = .54f), Color.White.copy(alpha = .38f))
-        else listOf(Color(0xFF1A1B20).copy(alpha = .52f), Color(0xFF101114).copy(alpha = .62f)),
+        else listOf(FolioColors.LiquidDockTop.copy(alpha = .52f), FolioColors.LiquidDockBottom.copy(alpha = .62f)),
     )
     val sheen = Brush.verticalGradient(
         0f to Color.White.copy(alpha = (if (onLight) .38f else .22f) * strength),
