@@ -416,12 +416,14 @@ fun StatusRail(
                         else if (status.airplane) Icon(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), tint = ink, modifier = Modifier.size(16.dp))
                         if (!status.airplane && status.cellularLevel == 0) Text(stringResource(R.string.status_sos), color = ink, fontSize = detailSize, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         else if (cellularVisual is CellularSignalVisual.Available) Canvas(Modifier.size(width = 22.dp, height = 14.dp)) {
-                            val bar = size.width / 7
-                            for (i in 0 until 5) {
-                                val h = size.height * (.3f + .7f * i / 4)
-                                drawRoundRect(ink.copy(alpha = if (i < activeDots) 1f else faint(.28f)),
-                                    Offset(i * bar * 1.5f, size.height - h), Size(bar, h),
-                                    androidx.compose.ui.geometry.CornerRadius(bar / 2))
+                            val activeBars = (activeDots * 4 + 4) / 5
+                            val bar = size.width * .185f
+                            val gap = (size.width - 4f * bar) / 3f
+                            val radius = androidx.compose.ui.geometry.CornerRadius(bar / 2f)
+                            for (i in 0 until 4) {
+                                val h = size.height * (.34f + .66f * i / 3f)
+                                drawRoundRect(ink.copy(alpha = if (i < activeBars) 1f else faint(.30f)),
+                                    Offset(i * (bar + gap), size.height - h), Size(bar, h), radius)
                             }
                         }
                     }
@@ -581,29 +583,39 @@ fun StatusRail(
                         if (wifiVisual is WifiSignalVisual.Connected) Canvas(Modifier.size(width = 22.dp, height = 16.dp)) { drawWifiFan(size.width, wifiVisual, centered = true, ink = ink, onLight = onLight) }
                         else if (status.airplane) Icon(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), tint = ink, modifier = Modifier.size(16.dp))
                         Canvas(Modifier.size(width = 22.dp, height = 14.dp)) {
-                            val bar = size.width / 7
-                            for (i in 0 until 5) {
-                                val h = size.height * (.3f + .7f * i / 4)
-                                drawRoundRect(ink.copy(alpha = if (i < activeDots) 1f else faint(.28f)),
-                                    Offset(i * bar * 1.5f, size.height - h), Size(bar, h),
-                                    androidx.compose.ui.geometry.CornerRadius(bar / 2))
+                            val activeBars = (activeDots * 4 + 4) / 5
+                            val bar = size.width * .185f
+                            val gap = (size.width - 4f * bar) / 3f
+                            val radius = androidx.compose.ui.geometry.CornerRadius(bar / 2f)
+                            for (i in 0 until 4) {
+                                val h = size.height * (.34f + .66f * i / 3f)
+                                drawRoundRect(ink.copy(alpha = if (i < activeBars) 1f else faint(.30f)),
+                                    Offset(i * (bar + gap), size.height - h), Size(bar, h), radius)
                             }
                         }
-                        Canvas(Modifier.size(width = 26.dp, height = 12.dp)) {
-                            val body = Size(size.width * .86f, size.height)
-                            drawRoundRect(ink.copy(alpha = if (onLight) .75f else .55f), Offset.Zero, body, androidx.compose.ui.geometry.CornerRadius(size.height * .3f),
-                                style = Stroke(size.height * .1f))
-                            drawRoundRect(ink.copy(alpha = if (onLight) .75f else .55f), Offset(body.width + size.width * .03f, size.height * .3f),
-                                Size(size.width * .08f, size.height * .4f), androidx.compose.ui.geometry.CornerRadius(size.height * .1f))
-                            status.battery?.let { level ->
-                                val inset = size.height * .18f
+                        Canvas(Modifier.size(width = 28.dp, height = 13.dp)) {
+                            val bodyW = size.width * .86f
+                            val bodyH = size.height
+                            val corner = androidx.compose.ui.geometry.CornerRadius(bodyH * .38f)
+                            val strokeW = bodyH * .115f
+                            // iOS 27 solid-fill battery capsule: crisp rounded shell, smooth terminal nub, full solid charge bar.
+                            drawRoundRect(ink.copy(alpha = if (onLight) .32f else .28f), Offset.Zero, Size(bodyW, bodyH), corner)
+                            drawRoundRect(ink.copy(alpha = if (onLight) .85f else .72f), Offset.Zero, Size(bodyW, bodyH), corner,
+                                style = Stroke(strokeW))
+                            drawRoundRect(ink.copy(alpha = if (onLight) .85f else .72f),
+                                Offset(bodyW + size.width * .035f, bodyH * .30f),
+                                Size(size.width * .085f, bodyH * .40f),
+                                androidx.compose.ui.geometry.CornerRadius(bodyH * .18f))
+                            status.battery?.let {
+                                val inset = bodyH * .17f
+                                val innerW = (bodyW - inset * 2f)
+                                val innerH = bodyH - inset * 2f
+                                val fillCorner = androidx.compose.ui.geometry.CornerRadius(innerH * .28f)
                                 if (surgeVal > 0f) {
                                     drawRoundRect(batteryColor.copy(alpha = .35f * surgeVal), Offset(inset - 1.5f, inset - 1.5f),
-                                        Size((body.width - inset * 2) * maxOf(glidingLevel, surgeVal) + 3f, size.height - inset * 2 + 3f),
-                                        androidx.compose.ui.geometry.CornerRadius(size.height * .15f))
+                                        Size(innerW * maxOf(glidingLevel, surgeVal) + 3f, innerH + 3f), fillCorner)
                                 }
-                                drawRoundRect(batteryColor, Offset(inset, inset), Size((body.width - inset * 2) * glidingLevel, size.height - inset * 2),
-                                    androidx.compose.ui.geometry.CornerRadius(size.height * .15f))
+                                drawRoundRect(batteryColor, Offset(inset, inset), Size(innerW * glidingLevel.coerceAtLeast(.06f), innerH), fillCorner)
                             }
                         }
                     }
@@ -637,17 +649,18 @@ fun StatusRail(
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWifiFan(w: Float, wifiVisual: WifiSignalVisual, centered: Boolean = false, ink: Color = Color.White, onLight: Boolean = false) {
     val cx = size.width / 2
-    val fanY = if (centered) size.height * .95f else w * .56f
+    val fanY = if (centered) size.height * .92f else w * .56f
     val scale = if (centered) size.height / (w * .325f + w * .04f) * .9f else 1f
     if (wifiVisual is WifiSignalVisual.Connected) {
+        val strokeW = w * .068f * scale
         for (i in 1..3) {
-            val r = w * (.07f + i * .075f) * scale
-            drawArc(ink.copy(alpha = signalAlpha(wifiVisual.elements[i], onLight)), 225f, 90f, false,
-                Offset(cx - r, fanY - r), Size(r * 2, r * 2), style = Stroke(w * .05f * scale, cap = StrokeCap.Round))
+            val r = w * (.072f + i * .078f) * scale
+            drawArc(ink.copy(alpha = signalAlpha(wifiVisual.elements[i], onLight)), 222f, 96f, false,
+                Offset(cx - r, fanY - r), Size(r * 2, r * 2), style = Stroke(strokeW, cap = StrokeCap.Round))
         }
-        drawCircle(ink.copy(alpha = signalAlpha(wifiVisual.elements[0], onLight)), w * .04f * scale, Offset(cx, fanY))
+        drawCircle(ink.copy(alpha = signalAlpha(wifiVisual.elements[0], onLight)), w * .052f * scale, Offset(cx, fanY))
     } else {
-        drawLine(ink.copy(alpha = .7f), Offset(cx - w * .1f, fanY - w * .2f), Offset(cx + w * .1f, fanY), w * .05f, StrokeCap.Round)
+        drawLine(ink.copy(alpha = .7f), Offset(cx - w * .1f, fanY - w * .2f), Offset(cx + w * .1f, fanY), w * .06f, StrokeCap.Round)
     }
 }
 
@@ -667,16 +680,16 @@ private val BatteryLow = Color(0xFFFFB35C)
 private val BatteryChargingOnLight = Color(0xFF248A3D)
 private val BatteryLowOnLight = Color(0xFFC93400)
 
-/** Four rising cellular bars centered in the ring, lit up to [activeDots] of 5. */
+/** Four chunkier rising rounded cellular bars centered in the ring, lit up to [activeDots] of 5. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCellBars(w: Float, activeDots: Int, ink: Color, onLight: Boolean = false) {
-    val bar = w * .075f
-    val gap = w * .045f
+    val bar = w * .095f
+    val gap = w * .042f
     val left = w / 2 - (4 * bar + 3 * gap) / 2
     val bottom = w * .66f
+    val radius = androidx.compose.ui.geometry.CornerRadius(bar / 2f)
     for (i in 0 until 4) {
-        val h = w * (.12f + i * .07f)
-        drawRoundRect(ink.copy(alpha = if (i < (activeDots * 4 + 4) / 5) 1f else if (onLight) .45f else .28f), Offset(left + i * (bar + gap), bottom - h), Size(bar, h),
-            androidx.compose.ui.geometry.CornerRadius(bar / 2))
+        val h = w * (.13f + i * .072f)
+        drawRoundRect(ink.copy(alpha = if (i < (activeDots * 4 + 4) / 5) 1f else if (onLight) .45f else .30f), Offset(left + i * (bar + gap), bottom - h), Size(bar, h), radius)
     }
 }
 
