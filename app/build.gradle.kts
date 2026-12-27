@@ -359,7 +359,14 @@ androidComponents {
     }
 }
 // Tellerium: Conscrypt (for Quick Toggles pairing) is on the classpath; Robolectric must not try to load it in JVM tests.
-android { testOptions.unitTests.all { it.systemProperty("robolectric.conscryptMode", "OFF") } }
+// Point Robolectric at Google's Maven Central mirror so GitHub Actions runners do not hit repo1.maven.org HTTP 429.
+android {
+    testOptions.unitTests.all {
+        it.systemProperty("robolectric.conscryptMode", "OFF")
+        it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        it.systemProperty("robolectric.dependency.repo.id", "mavenCentralMirror")
+    }
+}
 // Tellerium: phones are ARM; the x86 copies of the native libraries (Conscrypt's are the big ones) only serve emulators.
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
