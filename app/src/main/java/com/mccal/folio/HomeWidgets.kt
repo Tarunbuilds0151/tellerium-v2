@@ -162,8 +162,10 @@ internal fun ClockCard(onClick: () -> Unit) {
 @Composable
 internal fun WeatherCard(onClick: () -> Unit) {
     val now = currentTime()
-    val hour = now.hour
-    val isDay = hour in 6..18
+    val isDay = now.hour in 6..18
+    val temp = if (isDay) 71 else 58
+    val highTemp = 71
+    val lowTemp = 50
     val defaultCity = stringResource(R.string.widget_weather)
     val city = remember(defaultCity) {
         java.time.ZoneId.systemDefault().id.substringAfterLast('/').replace('_', ' ').ifBlank { defaultCity }
@@ -171,7 +173,7 @@ internal fun WeatherCard(onClick: () -> Unit) {
     val look = LocalGlassLook.current
     val shape = RoundedCornerShape(FolioRadius.PANEL.dp)
     val skyGradient = Brush.verticalGradient(
-        listOf(FolioColors.WeatherBlueTop.copy(alpha = .94f), FolioColors.WeatherBlueMid.copy(alpha = .94f), FolioColors.WeatherBlueBottom.copy(alpha = .96f))
+        listOf(FolioColors.WeatherBlueTop.copy(alpha = .95f), FolioColors.WeatherBlueMid.copy(alpha = .95f), FolioColors.WeatherBlueBottom.copy(alpha = .97f))
     )
     Box(
         Modifier
@@ -187,8 +189,8 @@ internal fun WeatherCard(onClick: () -> Unit) {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE))) {
                 Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = city,
                                 color = Color.White,
@@ -197,30 +199,41 @@ internal fun WeatherCard(onClick: () -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.width(3.dp))
-                            Icon(Icons.Rounded.NearMe, null, tint = Color.White.copy(alpha = .88f), modifier = Modifier.size(11.dp))
+                            Spacer(Modifier.width(FolioSpace.TINY.dp))
+                            Icon(Icons.Rounded.NearMe, null, tint = Color.White.copy(alpha = .92f), modifier = Modifier.size(11.dp))
                         }
+                        Text(
+                            text = stringResource(R.string.weather_temp_deg, temp),
+                            color = Color.White,
+                            fontSize = FolioType.WIDGET_HERO.sp,
+                            fontWeight = FontWeight.Light,
+                            lineHeight = FolioType.WIDGET_HERO_LINE.sp,
+                            letterSpacing = (-1.5).sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp)) {
                         Icon(
                             imageVector = if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
                             contentDescription = null,
                             tint = if (isDay) FolioColors.WeatherSunGold else FolioColors.Cyan,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(16.dp),
                         )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = stringResource(if (isDay) R.string.weather_sunny else R.string.weather_clear_night),
                             color = Color.White,
-                            fontSize = FolioType.TITLE3.sp,
+                            fontSize = FolioType.SUBHEAD.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = now.format(DateTimeFormatter.ofPattern("EEEE")),
-                            color = Color.White.copy(alpha = .78f),
+                            text = stringResource(R.string.weather_high_low, highTemp, lowTemp),
+                            color = Color.White.copy(alpha = .92f),
                             fontSize = FolioType.CAPTION.sp,
                             fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                         )
                     }
@@ -233,7 +246,7 @@ internal fun WeatherCard(onClick: () -> Unit) {
 @Composable
 internal fun DateCard(onClick: () -> Unit) {
     val date = currentTime()
-    // iOS 27 Calendar widget: crisp light glass card, vibrant red weekday, bold ink day number, next event or month underneath.
+    // iOS 27 Calendar widget: crisp light card, vibrant red weekday, clean ink day number, next event or No Events Today underneath.
     val context = LocalContext.current
     val next by androidx.compose.runtime.produceState<UpNextEvent?>(null, date.dayOfMonth, date.hour) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UpNext.events(context, withinMs = 24 * 3_600_000L, limit = 1).firstOrNull() }
@@ -241,41 +254,44 @@ internal fun DateCard(onClick: () -> Unit) {
     val shape = RoundedCornerShape(FolioRadius.PANEL.dp)
     Surface(
         modifier = Modifier.fillMaxSize().clip(shape).widgetTap(onClick),
-        color = FolioColors.LiquidLightCard.copy(alpha = .92f),
+        color = FolioColors.LiquidLightCard.copy(alpha = .98f),
         shape = shape,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .78f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .85f)),
     ) {
         BoxWithConstraints {
             val scale = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE))) {
-                Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp)) {
                     Text(
                         text = date.format(DateTimeFormatter.ofPattern("EEEE")).uppercase(),
                         color = FolioColors.IosRed,
                         fontSize = FolioType.CAPTION.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = .6.sp,
+                        letterSpacing = .5.sp,
                         maxLines = 1,
                     )
                     Text(
                         text = date.dayOfMonth.toString(),
                         color = FolioColors.LiquidOnInk,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 44f.sp,
-                        lineHeight = 44f.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = FolioType.WIDGET_DAY.sp,
+                        lineHeight = FolioType.WIDGET_DAY_LINE.sp,
                         letterSpacing = (-1).sp,
                         style = TextStyle(fontFeatureSettings = "tnum"),
                     )
-                    val event = next
-                    if (event != null) FadingLabel(event.title, FolioColors.SecondaryLabelOnLight)
-                    else Text(
-                        text = date.format(DateTimeFormatter.ofPattern("MMMM")),
-                        color = FolioColors.SecondaryLabelOnLight,
-                        fontSize = FolioType.GROUP_LABEL.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(top = FolioSpace.SMALL.dp), contentAlignment = Alignment.CenterStart) {
+                        val event = next
+                        if (event != null) FadingLabel(event.title, FolioColors.LiquidOnInk)
+                        else Text(
+                            text = stringResource(R.string.no_events_today),
+                            color = FolioColors.SecondaryLabelOnLight,
+                            fontSize = FolioType.SUBHEAD.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

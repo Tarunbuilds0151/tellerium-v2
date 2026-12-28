@@ -604,8 +604,33 @@ internal fun SharedHomeGrid(
                             Spacer(Modifier.height(8.dp)); Text(stringResource(R.string.finish_widget_setup), color = Ink)
                         }
                     }
-                } else MovableWidget(placement.id, placement.slot, widgets, drag, target,
-                    Modifier.offset(x = x, y = y.dp).width(width).height(height.dp), page = page) { onWidget(placement.slot) }
+                } else {
+                    MovableWidget(placement.id, placement.slot, widgets, drag, target,
+                        Modifier.offset(x = x, y = y.dp).width(width).height(height.dp), page = page) { onWidget(placement.slot) }
+                    if (labels && !geometry.splitColumns && placement.id != EMPTY_WIDGET && placement.id != INFO_WIDGET) {
+                        val context = LocalContext.current
+                        val swapped = LocalSwappedApps.current
+                        val ink = LocalHomeInk.current
+                        val labelFactor = glanceFontFactor(density.fontScale)
+                        val wLabel = if (placement.id == DATE_WIDGET) stringResource(R.string.widget_calendar)
+                            else remember(placement.id, swapped) { widgetLabel(context, placement.id, widgets, swapped) }
+                        if (wLabel.isNotBlank()) Box(
+                            Modifier.offset(x = x, y = (y + height + 3f).dp).width(width),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = wLabel,
+                                color = ink.primary,
+                                fontSize = (LocalLabelSize.current.sp * labelFactor).sp,
+                                lineHeight = (LocalLabelSize.current.lineSp * labelFactor).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                style = TextStyle(shadow = ink.labelShadow),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

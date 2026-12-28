@@ -17,6 +17,10 @@
     <string name="cc_not_connected" translatable="false">Not Connected</string>
     <string name="cc_receiving_off" translatable="false">Receiving Off</string>
     <string name="widget_weather" translatable="false">Weather</string>
-    <string name="weather_sunny" translatable="false">Mostly Sunny</string>
+    <string name="widget_calendar" translatable="false">Calendar</string>
+    <string name="weather_sunny" translatable="false">Sunny</string>
     <string name="weather_clear_night" translatable="false">Clear Sky</string>
+    <string name="weather_temp_deg" translatable="false">%1$d°</string>
+    <string name="weather_high_low" translatable="false">H:%1$d° L:%2$d°</string>
+    <string name="no_events_today" translatable="false">No Events Today</string>
 </resources>

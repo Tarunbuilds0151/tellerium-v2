@@ -225,12 +225,21 @@ internal object BackgroundLibrary {
      */
     fun builtIn(): List<Artwork> = BUILT_IN
 
-    /** The wallpaper a fresh install starts with: Folio's own, in its teal, so a first Home is Folio's and not a bare grey surface. */
-    const val DEFAULT_ID = "moon-hills"
+    /** The wallpaper a fresh install starts with: warm Desert Titanium curves matching iOS 27. */
+    const val DEFAULT_ID = "titanium-dunes"
 
     private val BUILT_IN = listOf(
         Artwork(
             id = DEFAULT_ID,
+            title = "Titanium Dunes", // english-only
+            artist = "Folio", // english-only
+            license = "MIT License", // english-only
+            detail = "2026. Made for Folio, in Titanium.", // english-only
+            source = "https://github.com/McCal-Codes/folio",
+            builtIn = true,
+        ),
+        Artwork(
+            id = "moon-hills",
             title = "Moon Hills", // english-only
             artist = "Folio", // english-only
             license = "MIT License", // english-only
@@ -535,10 +544,18 @@ internal fun backgroundChoice(context: Context): BackgroundChoice {
         prefs.edit { putString(BACKGROUND_CHOICE, migrated.save()) }
         return migrated
     }
-    // exists(), not artFile().isFile: art that ships with Folio is an asset inside the APK and has no file on
-    // disk, so testing for a file read every built-in choice straight back as "none" and Home fell through to the
-    // default. Caught by picking one on a phone, which is the only place it showed.
-    return BackgroundChoice.parse(saved) { id -> BackgroundLibrary.exists(context, id) }
+    val resolved = BackgroundChoice.parse(saved) { id -> BackgroundLibrary.exists(context, id) }
+    if (!prefs.getBoolean("ios27_wallpaper_v1", false)) {
+        val migrated = if (resolved == BackgroundChoice.Art("moon-hills") && BackgroundLibrary.exists(context, BackgroundLibrary.DEFAULT_ID)) {
+            BackgroundChoice.Art(BackgroundLibrary.DEFAULT_ID)
+        } else resolved
+        prefs.edit {
+            putBoolean("ios27_wallpaper_v1", true)
+            if (migrated != resolved) putString(BACKGROUND_CHOICE, migrated.save())
+        }
+        return migrated
+    }
+    return resolved
 }
 
 internal fun setBackgroundChoice(context: Context, choice: BackgroundChoice) {

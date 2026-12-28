@@ -268,6 +268,12 @@ internal object FolioType {
     /** The big title at the top of a Settings page, and its line height (a two-line title keeps air between its lines). */
     const val LARGE_TITLE = 32
     const val LARGE_TITLE_LINE = 38
+    /** Large light temperature readout inside the 2x2 Weather widget. */
+    const val WIDGET_HERO = 42
+    const val WIDGET_HERO_LINE = 44
+    /** Calendar day numeral inside the 2x2 Calendar widget. */
+    const val WIDGET_DAY = 36
+    const val WIDGET_DAY_LINE = 38
 }
 
 /** The largest system font scale glanceable chrome follows (A11Y-13): Home's app labels, and the text on a built-in widget card. */

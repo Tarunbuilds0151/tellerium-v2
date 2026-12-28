@@ -1469,21 +1469,22 @@ fun LauncherScreen(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     // Only when there is a page to the left of Home: with Today View and Discover both off, the
                     // button led nowhere (reported on r/GalaxyFold, 18 Sep 2026).
-                    if (!drag.active && (firstHome > 0 || discoverMode)) IconButton(onClick = openDiscover, Modifier.size(FolioTouch.MIN.dp).testTag("discover-page-link")) {
+                    var scrubbing by remember { mutableStateOf(false) }
+                    val scrubStep = with(density) { 34.dp.toPx() }
+                    val atRest = !homeEdit.active && !drag.active && !scrubbing &&
+                        !nativePager.isScrollInProgress && pager.currentPage in 0 until homePages
+                    val nothingOpen = rememberGateOpen(FeatureGate.HOME_STRIP_NOTHING)
+                    val stripNow = stripView(state.homeStrip, atRest, nothingOpen)
+                    val hideSideShelfIcons = iosBottomDock && !drag.active && stripNow == StripView.PILL
+                    if (!drag.active && (firstHome > 0 || discoverMode)) IconButton(onClick = openDiscover, Modifier.size(FolioTouch.MIN.dp).alpha(if (hideSideShelfIcons) 0f else 1f).testTag("discover-page-link")) {
                         Icon(Icons.Rounded.Explore, stringResource(R.string.discover), tint = LocalHomeInk.current.primary.copy(alpha = .65f), modifier = Modifier.size(geometry.controlGlyph.dp))
                     } else if (iosBottomDock && !drag.active) {
                         Spacer(Modifier.size(FolioTouch.MIN.dp))
                     }
                     // iOS: a "Search" capsule where the page dots are; the dots come back while paging or editing.
                     // iOS: drag sideways along the Search pill or the dots to scrub through Home pages, a tick per page.
-                    var scrubbing by remember { mutableStateOf(false) }
-                    val scrubStep = with(density) { 34.dp.toPx() }
                     // Home is at rest on a page: the strip shows the Search button, nothing, or the dots, as chosen. Away from
                     // rest the dots always show, so there is always a way to tell where you are.
-                    val atRest = !homeEdit.active && !drag.active && !scrubbing &&
-                        !nativePager.isScrollInProgress && pager.currentPage in 0 until homePages
-                    val nothingOpen = rememberGateOpen(FeatureGate.HOME_STRIP_NOTHING)
-                    val stripNow = stripView(state.homeStrip, atRest, nothingOpen)
                     androidx.compose.animation.AnimatedContent(stripNow, label = "search pill",
                         // Cover screen only: unfolded, Home already shows two pages side by side.
                         modifier = if (geometry.expanded || homePages < 2 || !state.pageScrub) Modifier else Modifier.onGloballyPositioned { scrubberBounds = it.boundsInRoot() }.pointerInput(homePages) {
@@ -1572,7 +1573,7 @@ fun LauncherScreen(
                             }
                         }
                     }
-                    IconButton(onClick = openLibrary, Modifier.size(FolioTouch.MIN.dp).testTag("library-page-link")) {
+                    IconButton(onClick = openLibrary, Modifier.size(FolioTouch.MIN.dp).alpha(if (hideSideShelfIcons) 0f else 1f).testTag("library-page-link")) {
                         Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.all_apps_page), tint = LocalHomeInk.current.primary.copy(alpha = if (pager.currentPage == homePages) 1f else .6f), modifier = Modifier.size(geometry.controlGlyph.dp))
                     }
                 }
