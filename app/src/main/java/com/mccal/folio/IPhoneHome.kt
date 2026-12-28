@@ -47,7 +47,7 @@ internal fun resolveIPhoneApps(context: Context, apps: List<AppEntry>, messagesA
     fun labelled(vararg labels: String) = labels.firstNotNullOfOrNull { l -> personal.firstOrNull { it.label.equals(l, ignoreCase = true) }?.id }
     // Each role gets the app that fills it, and an app fills one role only (see [assignRoles]).
     return assignRoles(listOf(
-        IPhoneApp.FACETIME to (firstOf("com.google.android.apps.tachyon")),
+        IPhoneApp.FACETIME to (firstOf("com.google.android.apps.tachyon", "com.google.android.apps.meetings")),
         IPhoneApp.CALENDAR to (category(Intent.CATEGORY_APP_CALENDAR)),
         IPhoneApp.PHOTOS to (category(Intent.CATEGORY_APP_GALLERY)),
         IPhoneApp.CAMERA to (defaultFor(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))),
@@ -63,9 +63,11 @@ internal fun resolveIPhoneApps(context: Context, apps: List<AppEntry>, messagesA
         IPhoneApp.APP_STORE to (firstOf("com.android.vending")),
         IPhoneApp.WALLET to (firstOf(*CcControl.WALLETS.toTypedArray())),
         IPhoneApp.SETTINGS to (defaultFor(Intent(Settings.ACTION_SETTINGS))),
-        IPhoneApp.PHONE to (defaultFor(Intent(Intent.ACTION_DIAL))),
-        IPhoneApp.SAFARI to (defaultFor(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE))),
-        IPhoneApp.MESSAGES to (entryFor(messagesApp) ?: entryFor(android.provider.Telephony.Sms.getDefaultSmsPackage(context))),
+        IPhoneApp.PHONE to (defaultFor(Intent(Intent.ACTION_DIAL)) ?: firstOf("com.samsung.android.dialer", "com.google.android.dialer")),
+        IPhoneApp.SAFARI to (defaultFor(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE))
+            ?: firstOf("com.android.chrome", "com.sec.android.app.sbrowser")),
+        IPhoneApp.MESSAGES to (entryFor(messagesApp) ?: entryFor(android.provider.Telephony.Sms.getDefaultSmsPackage(context))
+            ?: firstOf("com.google.android.apps.messaging", "com.samsung.android.messaging")),
         IPhoneApp.MUSIC to (category(Intent.CATEGORY_APP_MUSIC) ?: firstOf("com.spotify.music", "com.google.android.apps.youtube.music")),
     ))
 }

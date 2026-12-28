@@ -1950,18 +1950,44 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
         if (legacyRaw != null && v10BackupNeeded(sourceSchema, stateSchemaFor(s), prefs.contains("state_v10_backup")))
             editor.putString("state_v10_backup", legacyRaw)
         dockMirrorJson(s.dock).let { if (it != null) editor.putString(DOCK_MIRROR_KEY, it) else editor.remove(DOCK_MIRROR_KEY) }
+        if (ios27Migrated) {
+            editor.putBoolean("ios27_defaults_v2", true)
+            ios27Migrated = false
+        }
         editor.putString("state", data.toString()).putBoolean("initialized", true)
             // Kept beside the state so a restore or theme import that changes it chooses the right window next time.
             .putBoolean(SettingKeys.SYSTEM_WALLPAPER, s.systemWallpaper).apply()
     }
 
     private fun migrateIos27Defaults(s: LauncherState): LauncherState {
-        val widgets = if (s.widgetPlacements.any { it.slot == 0 && it.id == CLOCK_WIDGET && it.page == 0 && it.spanX == 2 && it.spanY == 2 }) {
-            s.widgetPlacements.map { if (it.slot == 0) it.copy(id = WEATHER_WIDGET) else it }
+        var widgets = if (s.widgetPlacements.any { it.page == 0 && it.column == 0 && it.row == 0 && it.spanX == 2 && it.spanY == 2 && it.id == CLOCK_WIDGET }) {
+            s.widgetPlacements.map {
+                if (it.page == 0 && it.column == 0 && it.row == 0 && it.spanX == 2 && it.spanY == 2 && it.id == CLOCK_WIDGET) {
+                    it.copy(id = WEATHER_WIDGET)
+                } else it
+            }
         } else s.widgetPlacements
+        if (widgets.none { it.page == 0 && it.row < 2 }) {
+            val nextSlot = maxOf(
+                widgets.maxOfOrNull { it.slot } ?: -1,
+                s.widgetStacks.keys.maxOrNull() ?: -1,
+                s.bigClockStyles.keys.maxOrNull() ?: -1,
+            ) + 1
+            widgets = widgets + listOf(
+                WidgetPlacement(nextSlot, WEATHER_WIDGET, page = 0, column = 0, row = 0, spanX = 2, spanY = 2),
+                WidgetPlacement(nextSlot + 1, DATE_WIDGET, page = 0, column = 2, row = 0, spanX = 2, spanY = 2),
+            )
+        }
         val blocked = widgets.filter { it.page >= 0 }.flatMap { it.coveredIndices() }.toSet()
+        val trapped = mutableListOf<String>()
+        val cleanedSlots = s.homeSlots.mapIndexed { index, id ->
+            if (id != null && index in blocked) {
+                trapped += id
+                null
+            } else id
+        }
         val extraDock = s.dock.drop(MIN_DOCK_SLOTS).filterNotNull()
-        val migratedSlots = extraDock.fold(s.homeSlots) { acc, id ->
+        val migratedSlots = (trapped + extraDock).fold(cleanedSlots) { acc, id ->
             pinHomeApp(acc, id, pinned = true, blocked = blocked, appRows = BASE_APP_ROWS)
         }
         val migratedDock = s.dock.take(MIN_DOCK_SLOTS).let {
@@ -1972,6 +1998,9 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             homeSlots = migratedSlots,
             widgetPlacements = widgets,
             compact = s.compact.copy(dockPlacement = DockPlacement.BOTTOM, pageTop = true),
+            expanded = s.expanded.copy(dockPlacement = DockPlacement.BOTTOM),
+            portrait = s.portrait?.copy(dockPlacement = DockPlacement.BOTTOM),
+            fullWidthRestore = emptyMap(),
             verticalStatus = false,
             ccLook = CcLook.LIQUID,
             homeStrip = HomeStrip.SEARCH,
@@ -1983,9 +2012,8 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     private fun load(): LauncherState = traced("Folio.decodeState") { runCatching {
         val loaded = decodeLauncherState(prefs.getString("state", "{}") ?: "{}", legacyRaw, prefs.getString(DOCK_MIRROR_KEY, null))
-        if (!readOnly && !prefs.getBoolean("ios27_defaults_v1", false)) {
+        if (!readOnly && !prefs.getBoolean("ios27_defaults_v2", false)) {
             ios27Migrated = true
-            prefs.edit().putBoolean("ios27_defaults_v1", true).apply()
             migrateIos27Defaults(loaded)
         } else loaded
     }.getOrElse {

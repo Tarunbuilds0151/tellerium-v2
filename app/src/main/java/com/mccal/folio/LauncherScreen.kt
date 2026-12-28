@@ -1036,7 +1036,7 @@ fun LauncherScreen(
             // page box and the rows in it agree; the Preview bar gets a clear gap above it.
             val controlsSpace = homeControlsSpace(isDefaultHome, bottomControlsHeight.value).dp
             val iosBottomDock = geometry.horizontalDock && !geometry.dockBesideRail
-            val dockBarHeightShown = if (iosBottomDock) maxOf(geometry.dockBarHeight, minOf(geometry.iconSize, 62f) + 22f) else geometry.dockBarHeight
+            val dockBarHeightShown = if (iosBottomDock) maxOf(geometry.dockBarHeight, minOf(geometry.iconSize, 62f) * preset.dockSize + 22f) else geometry.dockBarHeight
             val dockIconShown = if (iosBottomDock) minOf(geometry.iconSize, dockBarHeightShown - 20f) else geometry.dockIcon
             val dockBarBottom = (if (iosBottomDock) FolioSpace.MEDIUM.dp else controlsSpace + FolioSpace.SMALL.dp) + caseFitInset
             val bottomSpace = controlsSpace + if (geometry.horizontalDock) (dockBarHeightShown + 16f).dp else 0.dp
@@ -1399,6 +1399,7 @@ fun LauncherScreen(
                         .padding(start = if (state.leftHanded) 0.dp else ((pagerWidth + FolioSpace.LARGE.dp - dockBarWidthShown) / 2).coerceAtLeast(0.dp),
                             end = if (state.leftHanded) ((pagerWidth + FolioSpace.LARGE.dp - dockBarWidthShown) / 2).coerceAtLeast(0.dp) else 0.dp)
                     else Modifier.align(Alignment.BottomCenter))
+                    .then(if (geometry.horizontalDock) Modifier.navigationBarsPadding() else Modifier)
                     .padding(bottom = dockBarBottom)
                     .width(dockBarWidthShown).height(dockBarHeightShown.dp)
                 else Modifier.align(railTop(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).offset(y = dockTopShown.dp)
@@ -1444,7 +1445,7 @@ fun LauncherScreen(
             // page's width is held out of the row, leaving it centred on Home on both screens.
             val besideHome = if (geometry.expanded) panelWidth.coerceAtLeast(0.dp) else 0.dp
             OwnMethod { Column(Modifier.align(if (iosBottomDock) Alignment.BottomCenter else if (state.leftHanded) Alignment.BottomEnd else Alignment.BottomStart)
-                .then(if (iosBottomDock) Modifier.fillMaxWidth() else Modifier.width(pagerWidth))
+                .then(if (iosBottomDock) Modifier.fillMaxWidth().navigationBarsPadding() else Modifier.width(pagerWidth))
                 .onSizeChanged { bottomControlsHeight = with(density) { it.height.toDp() } }
                 // In edit mode the page is pushed down for the bar, so these controls drop a little to stay clear of the last row.
                 // Not on a window whose page scrolls: the last row is reached by scrolling, and a dropped shelf would run into the
@@ -1470,6 +1471,8 @@ fun LauncherScreen(
                     // button led nowhere (reported on r/GalaxyFold, 18 Sep 2026).
                     if (!drag.active && (firstHome > 0 || discoverMode)) IconButton(onClick = openDiscover, Modifier.size(FolioTouch.MIN.dp).testTag("discover-page-link")) {
                         Icon(Icons.Rounded.Explore, stringResource(R.string.discover), tint = LocalHomeInk.current.primary.copy(alpha = .65f), modifier = Modifier.size(geometry.controlGlyph.dp))
+                    } else if (iosBottomDock && !drag.active) {
+                        Spacer(Modifier.size(FolioTouch.MIN.dp))
                     }
                     // iOS: a "Search" capsule where the page dots are; the dots come back while paging or editing.
                     // iOS: drag sideways along the Search pill or the dots to scrub through Home pages, a tick per page.
@@ -1700,7 +1703,7 @@ fun LauncherScreen(
                     }
                 }
             }
-            if (!inLibrary && !drag.active) OwnMethod { Column(Modifier.align(railBottom(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).padding(bottom = FolioSpace.SNUG.dp)
+            if (!inLibrary && !drag.active && (state.verticalStatus || !geometry.horizontalDock)) OwnMethod { Column(Modifier.align(railBottom(state.leftHanded)).railEdge(state.leftHanded, 12.dp + caseFitInset).padding(bottom = FolioSpace.SNUG.dp)
                 .width(preset.dockWidth.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
                 val controlSize = dockIconSize(geometry.iconSize).dp

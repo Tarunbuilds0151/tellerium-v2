@@ -64,6 +64,17 @@ private val LiquidPillBorder = Brush.linearGradient(
     )
 )
 
+internal fun ios27LiquidHeight(gridWidthDp: Float, cellDp: Float, gapDp: Float): Float {
+    val pillHeight = (cellDp * .72f).coerceIn(48f, 58f)
+    val leftStackHeight = pillHeight * 4f + gapDp * 3f
+    val circleSize = ((gridWidthDp - gapDp * 3f) / 4f).coerceIn(50f, 66f)
+    val middleRowHeight = circleSize + 4f
+    val bottomPillH = (cellDp * .72f).coerceIn(48f, 58f)
+    val bottomGridHeight = bottomPillH * 3f + gapDp * 2f
+    val sectionGap = gapDp + 2f
+    return leftStackHeight + sectionGap + middleRowHeight + sectionGap + bottomGridHeight
+}
+
 @Composable
 internal fun Ios27LiquidControlCenter(
     status: DeviceStatus,
@@ -93,14 +104,14 @@ internal fun Ios27LiquidControlCenter(
     val bluetoothOn = controls.bluetoothOn
     val currentFocus = focusModes.firstOrNull { it.id == activeFocus }
 
-    val pillHeight = (cell * .72f).coerceIn(50.dp, 62.dp)
+    val pillHeight = (cell.value * .72f).coerceIn(48f, 58f).dp
     val leftStackHeight = pillHeight * 4 + gap * 3
-    val mediaHeight = ((leftStackHeight - gap) / 2f).coerceAtLeast(110.dp)
-    val slidersHeight = (leftStackHeight - mediaHeight - gap).coerceAtLeast(cell * 1.4f)
+    val mediaHeight = ((leftStackHeight - gap) / 2f).coerceAtLeast(108.dp)
+    val slidersHeight = (leftStackHeight - mediaHeight - gap).coerceAtLeast(cell * 1.35f)
     val columnWidth = (gridWidth - gap) / 2
-    val railWidth = 24.dp
+    val railWidth = 22.dp
     val sliderGap = (gap * .75f).coerceAtLeast(6.dp)
-    val sliderWidth = ((columnWidth - railWidth - sliderGap * 2) / 2).coerceAtLeast(FolioTouch.MIN.dp)
+    val circleSize = ((gridWidth.value - gap.value * 3f) / 4f).coerceIn(50f, 66f).dp
 
     val wifiIntent = Intent(Settings.Panel.ACTION_WIFI)
     val dataIntent = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
@@ -153,7 +164,7 @@ internal fun Ios27LiquidControlCenter(
                 LiquidCcPill(
                     icon = Icons.Rounded.Bluetooth,
                     label = stringResource(R.string.bluetooth),
-                    detail = stringResource(if (bluetoothOn) R.string.state_on else R.string.state_off),
+                    detail = stringResource(if (bluetoothOn) R.string.state_on else R.string.cc_not_connected),
                     on = bluetoothOn,
                     accent = FolioColors.IosBlue,
                     height = pillHeight,
@@ -171,7 +182,6 @@ internal fun Ios27LiquidControlCenter(
                     on = false,
                     accent = FolioColors.IosBlue,
                     height = pillHeight,
-                    showChevron = true,
                     modifier = Modifier.ccLiquidEnter(3, panelOpen),
                     onLongClick = { onOpenIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS)) },
                 ) { openQuickShare(context, onOpenIntent) }
@@ -194,11 +204,11 @@ internal fun Ios27LiquidControlCenter(
                     horizontalArrangement = Arrangement.spacedBy(sliderGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        brightnessSlider(sliderWidth, slidersHeight)
+                    BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        brightnessSlider(maxWidth, slidersHeight)
                     }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        volumeSlider(sliderWidth, slidersHeight)
+                    BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        volumeSlider(maxWidth, slidersHeight)
                     }
                     RightEdgeMediaRail(
                         width = railWidth,
@@ -223,7 +233,6 @@ internal fun Ios27LiquidControlCenter(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).ccLiquidEnter(3, panelOpen),
             horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
-            val circleSize = ((gridWidth - gap * 3) / 4).coerceIn(52.dp, 72.dp)
             LiquidCcCircleButton(
                 icon = Icons.Rounded.QrCodeScanner,
                 label = stringResource(R.string.cc_qr_scanner),
@@ -289,8 +298,8 @@ internal fun Ios27LiquidControlCenter(
             }
         }
 
-        // Bottom grid: 2 columns x 3 rows of capsule pills with state/action subtitles and subtle chevrons.
-        val bottomPillH = (cell * .72f).coerceIn(50.dp, 60.dp)
+        // Bottom grid: 2 columns x 3 rows of capsule pills with state/action subtitles and subtle picker chevrons.
+        val bottomPillH = pillHeight
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(Modifier.fillMaxWidth().ccLiquidEnter(4, panelOpen), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 LiquidCcPill(
@@ -405,19 +414,19 @@ private fun RightEdgeMediaRail(
         MiniRailButton(
             icon = Icons.Rounded.Favorite,
             label = stringResource(R.string.cc_favorite_media),
-            tint = if (favorited) FolioColors.IosRed else Color.White.copy(alpha = .82f),
+            tint = if (favorited) FolioColors.IosRed else Color.White.copy(alpha = .85f),
             onClick = onFavorite,
         )
         MiniRailButton(
             icon = Icons.Rounded.MusicNote,
             label = stringResource(R.string.cc_open_music),
-            tint = Color.White.copy(alpha = .82f),
+            tint = Color.White.copy(alpha = .85f),
             onClick = onMusic,
         )
         MiniRailButton(
-            icon = Icons.Rounded.Speaker,
+            icon = Icons.Rounded.Sensors,
             label = stringResource(R.string.cc_audio_output),
-            tint = Color.White.copy(alpha = .82f),
+            tint = Color.White.copy(alpha = .85f),
             onClick = onOutput,
         )
     }
@@ -433,7 +442,7 @@ private fun MiniRailButton(
     val source = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(22.dp)
+            .size(20.dp)
             .liquidPress(source, depth = .84f)
             .clip(CircleShape)
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
@@ -506,40 +515,55 @@ private fun LiquidCcPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size((height * .66f).coerceIn(32.dp, 40.dp)).clip(CircleShape).background(badgeBg),
+            modifier = Modifier.size((height * .64f).coerceIn(30.dp, 38.dp)).clip(CircleShape).background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(17.dp))
         }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                label,
-                color = titleColor,
-                fontSize = FolioType.GROUP_LABEL.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 14.sp,
-            )
-            if (!detail.isNullOrBlank()) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    detail,
-                    color = subtitleColor,
-                    fontSize = FolioType.CAPTION.sp,
-                    maxLines = 1,
+                    label,
+                    color = titleColor,
+                    fontSize = FolioType.GROUP_LABEL.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 12.sp,
+                    lineHeight = 13.sp,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (showChevron && detail.isNullOrBlank()) {
+                    Spacer(Modifier.width(3.dp))
+                    Icon(
+                        Icons.Rounded.UnfoldMore,
+                        null,
+                        tint = titleColor.copy(alpha = .50f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
             }
-        }
-        if (showChevron) {
-            Icon(
-                Icons.Rounded.ChevronRight,
-                null,
-                tint = titleColor.copy(alpha = .45f),
-                modifier = Modifier.size(14.dp),
-            )
+            if (!detail.isNullOrBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        detail,
+                        color = subtitleColor,
+                        fontSize = FolioType.CAPTION.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 12.sp,
+                    )
+                    if (showChevron) {
+                        Spacer(Modifier.width(2.dp))
+                        Icon(
+                            Icons.Rounded.UnfoldMore,
+                            null,
+                            tint = subtitleColor,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -647,9 +671,11 @@ private fun openMusicPlayer(onOpenFirst: (Int, List<Intent>) -> Unit) {
 private fun openMusicRecognition(context: Context, onOpenFirst: (Int, List<Intent>) -> Unit) {
     val pm = context.packageManager
     val shazam = pm.getLaunchIntentForPackage("com.shazam.android")
+        ?: pm.getLaunchIntentForPackage("com.shazam.encore.android")
     val intents = listOfNotNull(
         shazam,
         Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH"),
+        Intent("com.google.android.as.MUSIC_SEARCH"),
         Intent("android.intent.action.VOICE_COMMAND"),
     )
     onOpenFirst(R.string.cc_music_recognition, intents)

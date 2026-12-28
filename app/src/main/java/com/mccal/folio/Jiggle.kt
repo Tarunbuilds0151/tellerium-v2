@@ -149,11 +149,11 @@ internal fun JigglePill(label: String, icon: ImageVector? = null, description: S
 internal fun HomeSearchPill(onClick: () -> Unit) {
     val ink = LocalHomeInk.current
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Row(Modifier.heightIn(min = 32.dp).liquidPress(source, depth = .94f).clip(CircleShape)
-        .liquidDockGlass(CircleShape, onLight = ink.dark, strength = .92f)
+    Row(Modifier.heightIn(min = 34.dp).liquidPress(source, depth = .94f).clip(CircleShape)
+        .liquidDockGlass(CircleShape, onLight = ink.dark, strength = .96f)
         .clickable(interactionSource = source, indication = null, role = Role.Button,
             onClickLabel = stringResource(R.string.search), onClick = onClick)
-        .padding(horizontal = FolioSpace.COMFY.dp + 2.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SNUG.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, tint = ink.primary.copy(alpha = .92f), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(5.dp))
         Text(stringResource(R.string.search), color = ink.primary.copy(alpha = .92f), fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.Medium, letterSpacing = (-.1).sp)

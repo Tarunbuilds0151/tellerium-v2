@@ -249,7 +249,7 @@ private fun AppIconFor(app: AppEntry, contentDescription: String?, modifier: Mod
     val badgeKey = BadgeKey.of(src.component.packageName, app.user)
     val badgeCount = if (!badge || look.badges == BadgeStyle.OFF || app.iconFrom != null) 0 else LocalBadgeCounts.current[badgeKey] ?: 0
     val badgeStyle = badgeShape(look.badges, badgeKey in LocalBadgeDots.current)
-    Box(modifier.semantics { contentDescription?.let { this.contentDescription = it } }) {
+    Box(modifier.liquidTouch(depth = .92f, lean = 0f, enabled = shape != null).semantics { contentDescription?.let { this.contentDescription = it } }) {
         val iconShape = clipShape ?: RoundedCornerShape(22)
         val fill = Modifier.fillMaxSize().then(if (clipShape != null) Modifier.clip(clipShape) else Modifier)
         val glossedFill = fill.iosIconRim(iconShape)
@@ -257,8 +257,8 @@ private fun AppIconFor(app: AppEntry, contentDescription: String?, modifier: Mod
         when {
             // Real icons come masked; a picture is a plain square, so with no shape to clip to it gets the usual rounded corners.
             picture != null -> { val shown = remember(picture) { picture!!.asImageBitmap() }; Image(shown, null, (if (clipShape != null) fill else Modifier.fillMaxSize().clip(RoundedCornerShape(22))).iosIconRim(iconShape)) }
-            liveKind == LiveIcons.Kind.CALENDAR -> BoxWithConstraints(Modifier.fillMaxSize()) { CalendarIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier).iosIconRim(iconShape), palette) }
-            liveKind == LiveIcons.Kind.CLOCK -> BoxWithConstraints(Modifier.fillMaxSize()) { ClockIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).then(if (clipShape != null) Modifier.clip(clipShape) else Modifier).iosIconRim(iconShape), palette) }
+            liveKind == LiveIcons.Kind.CALENDAR -> BoxWithConstraints(Modifier.fillMaxSize()) { CalendarIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).clip(iconShape).iosIconRim(iconShape), palette) }
+            liveKind == LiveIcons.Kind.CLOCK -> BoxWithConstraints(Modifier.fillMaxSize()) { ClockIcon(Modifier.fillMaxSize().padding(maxWidth * .035f).clip(iconShape).iosIconRim(iconShape), palette) }
             look.style == IconStyle.CLEAR -> ClearIcon(src, packIcon, fill, iconShape)
             else -> {
                 val source = packIcon ?: src.icon
@@ -374,7 +374,7 @@ internal fun InstallRing(progress: Float, modifier: Modifier) {
 private fun CalendarIcon(modifier: Modifier, palette: LivePalette) {
     val tick by rememberMinuteTick()
     val today = remember(tick) { LocalDate.now() }
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(22)).background(palette.calendarBackground), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.background(palette.calendarBackground), contentAlignment = Alignment.Center) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val small = with(density) { (maxWidth * .17f).toSp() }
         val big = with(density) { (maxWidth * .46f).toSp() }
@@ -392,7 +392,7 @@ private fun ClockIcon(modifier: Modifier, palette: LivePalette) {
     // The tick is read while drawing, so a second redraws the hands without recomposing the icon.
     val tick = rememberSecondTick()
     val screenshot by ScreenshotMode.on.collectAsStateWithLifecycle()
-    Box(modifier.clip(RoundedCornerShape(22)).background(palette.clockBackground)) {
+    Box(modifier.background(palette.clockBackground)) {
         Canvas(Modifier.fillMaxSize()) {
             tick.value // subscribes this draw to the second tick
             val now = ScreenshotMode.now(screenshot).toLocalTime()

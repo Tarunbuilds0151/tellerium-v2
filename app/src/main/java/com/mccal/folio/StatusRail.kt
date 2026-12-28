@@ -30,14 +30,18 @@ import androidx.compose.runtime.*
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
@@ -269,13 +273,13 @@ internal fun Ios27TopStatusBar(
                 Icon(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), tint = ink, modifier = Modifier.size(14.dp))
             } else {
                 Canvas(Modifier.size(width = 18.dp, height = 12.dp)) {
-                    val bar = size.width * .19f
+                    val bar = size.width * .20f
                     val gap = (size.width - 4f * bar) / 3f
-                    val radius = androidx.compose.ui.geometry.CornerRadius(bar / 2f)
+                    val radius = CornerRadius(bar / 2f)
                     for (i in 0 until 4) {
                         val h = size.height * (.34f + .66f * i / 3f)
                         drawRoundRect(
-                            ink.copy(alpha = if (i < activeBars) 1f else if (onLight) .45f else .30f),
+                            ink.copy(alpha = if (i < activeBars) 1f else if (onLight) .42f else .32f),
                             Offset(i * (bar + gap), size.height - h),
                             Size(bar, h),
                             radius,
@@ -292,30 +296,24 @@ internal fun Ios27TopStatusBar(
                 Canvas(Modifier.size(width = 27.dp, height = 13.dp)) {
                     val bodyW = size.width * .86f
                     val bodyH = size.height
-                    val corner = androidx.compose.ui.geometry.CornerRadius(bodyH * .38f)
-                    val strokeW = bodyH * .115f
-                    drawRoundRect(ink.copy(alpha = if (onLight) .32f else .28f), Offset.Zero, Size(bodyW, bodyH), corner)
-                    drawRoundRect(ink.copy(alpha = if (onLight) .85f else .76f), Offset.Zero, Size(bodyW, bodyH), corner, style = Stroke(strokeW))
-                    drawRoundRect(
-                        ink.copy(alpha = if (onLight) .85f else .76f),
-                        Offset(bodyW + size.width * .035f, bodyH * .30f),
-                        Size(size.width * .085f, bodyH * .40f),
-                        androidx.compose.ui.geometry.CornerRadius(bodyH * .18f),
-                    )
-                    if (status.battery != null) {
-                        val inset = bodyH * .17f
-                        val innerW = bodyW - inset * 2f
-                        val innerH = bodyH - inset * 2f
-                        drawRoundRect(
-                            batteryColor,
-                            Offset(inset, inset),
-                            Size(innerW * level.coerceAtLeast(.08f), innerH),
-                            androidx.compose.ui.geometry.CornerRadius(innerH * .28f),
-                        )
+                    val corner = CornerRadius(bodyH * .42f)
+                    val capsulePath = Path().apply { addRoundRect(RoundRect(0f, 0f, bodyW, bodyH, corner)) }
+                    clipPath(capsulePath) {
+                        drawRect(ink.copy(alpha = if (onLight) .28f else .34f), Offset.Zero, Size(bodyW, bodyH))
+                        if (status.battery != null) {
+                            drawRect(batteryColor, Offset.Zero, Size(bodyW * level.coerceAtLeast(.10f), bodyH))
+                        }
                     }
+                    drawRoundRect(
+                        ink.copy(alpha = if (onLight) .52f else .56f),
+                        Offset(bodyW + size.width * .035f, bodyH * .31f),
+                        Size(size.width * .085f, bodyH * .38f),
+                        CornerRadius(bodyH * .19f),
+                    )
                 }
                 if (status.charging && style.chargingBolt && !still) {
-                    Icon(Icons.Rounded.Bolt, null, tint = Color.White, modifier = Modifier.size(9.dp).offset(x = (-1).dp))
+                    val boltTint = if (batteryColor.luminance() > .5f) FolioColors.LiquidOnInk else Color.White
+                    Icon(Icons.Rounded.Bolt, null, tint = boltTint, modifier = Modifier.size(9.dp).offset(x = (-1).dp))
                 }
             }
         }
@@ -733,9 +731,9 @@ fun StatusRail(
                         else if (status.airplane) Icon(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), tint = ink, modifier = Modifier.size(16.dp))
                         Canvas(Modifier.size(width = 22.dp, height = 14.dp)) {
                             val activeBars = (activeDots * 4 + 4) / 5
-                            val bar = size.width * .185f
+                            val bar = size.width * .20f
                             val gap = (size.width - 4f * bar) / 3f
-                            val radius = androidx.compose.ui.geometry.CornerRadius(bar / 2f)
+                            val radius = CornerRadius(bar / 2f)
                             for (i in 0 until 4) {
                                 val h = size.height * (.34f + .66f * i / 3f)
                                 drawRoundRect(ink.copy(alpha = if (i < activeBars) 1f else faint(.30f)),
@@ -745,27 +743,23 @@ fun StatusRail(
                         Canvas(Modifier.size(width = 28.dp, height = 13.dp)) {
                             val bodyW = size.width * .86f
                             val bodyH = size.height
-                            val corner = androidx.compose.ui.geometry.CornerRadius(bodyH * .38f)
-                            val strokeW = bodyH * .115f
-                            // iOS 27 solid-fill battery capsule: crisp rounded shell, smooth terminal nub, full solid charge bar.
-                            drawRoundRect(ink.copy(alpha = if (onLight) .32f else .28f), Offset.Zero, Size(bodyW, bodyH), corner)
-                            drawRoundRect(ink.copy(alpha = if (onLight) .85f else .72f), Offset.Zero, Size(bodyW, bodyH), corner,
-                                style = Stroke(strokeW))
-                            drawRoundRect(ink.copy(alpha = if (onLight) .85f else .72f),
-                                Offset(bodyW + size.width * .035f, bodyH * .30f),
-                                Size(size.width * .085f, bodyH * .40f),
-                                androidx.compose.ui.geometry.CornerRadius(bodyH * .18f))
-                            status.battery?.let {
-                                val inset = bodyH * .17f
-                                val innerW = (bodyW - inset * 2f)
-                                val innerH = bodyH - inset * 2f
-                                val fillCorner = androidx.compose.ui.geometry.CornerRadius(innerH * .28f)
-                                if (surgeVal > 0f) {
-                                    drawRoundRect(batteryColor.copy(alpha = .35f * surgeVal), Offset(inset - 1.5f, inset - 1.5f),
-                                        Size(innerW * maxOf(glidingLevel, surgeVal) + 3f, innerH + 3f), fillCorner)
+                            val corner = CornerRadius(bodyH * .42f)
+                            val capsulePath = Path().apply { addRoundRect(RoundRect(0f, 0f, bodyW, bodyH, corner)) }
+                            // iOS 27 solid-fill battery capsule: translucent full-height track, edge-to-edge solid charge fill, smooth nub.
+                            clipPath(capsulePath) {
+                                drawRect(ink.copy(alpha = if (onLight) .28f else .34f), Offset.Zero, Size(bodyW, bodyH))
+                                status.battery?.let {
+                                    if (surgeVal > 0f) {
+                                        drawRect(batteryColor.copy(alpha = .35f * surgeVal), Offset.Zero,
+                                            Size(bodyW * maxOf(glidingLevel, surgeVal), bodyH))
+                                    }
+                                    drawRect(batteryColor, Offset.Zero, Size(bodyW * glidingLevel.coerceAtLeast(.10f), bodyH))
                                 }
-                                drawRoundRect(batteryColor, Offset(inset, inset), Size(innerW * glidingLevel.coerceAtLeast(.06f), innerH), fillCorner)
                             }
+                            drawRoundRect(ink.copy(alpha = if (onLight) .52f else .56f),
+                                Offset(bodyW + size.width * .035f, bodyH * .31f),
+                                Size(size.width * .085f, bodyH * .38f),
+                                CornerRadius(bodyH * .19f))
                         }
                     }
                     StatusGlyph.NONE -> Unit
@@ -801,13 +795,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWifiFan(w: Floa
     val fanY = if (centered) size.height * .92f else w * .56f
     val scale = if (centered) size.height / (w * .325f + w * .04f) * .9f else 1f
     if (wifiVisual is WifiSignalVisual.Connected) {
-        val strokeW = w * .068f * scale
+        val strokeW = w * .074f * scale
         for (i in 1..3) {
             val r = w * (.072f + i * .078f) * scale
             drawArc(ink.copy(alpha = signalAlpha(wifiVisual.elements[i], onLight)), 222f, 96f, false,
                 Offset(cx - r, fanY - r), Size(r * 2, r * 2), style = Stroke(strokeW, cap = StrokeCap.Round))
         }
-        drawCircle(ink.copy(alpha = signalAlpha(wifiVisual.elements[0], onLight)), w * .052f * scale, Offset(cx, fanY))
+        drawCircle(ink.copy(alpha = signalAlpha(wifiVisual.elements[0], onLight)), w * .054f * scale, Offset(cx, fanY))
     } else {
         drawLine(ink.copy(alpha = .7f), Offset(cx - w * .1f, fanY - w * .2f), Offset(cx + w * .1f, fanY), w * .06f, StrokeCap.Round)
     }

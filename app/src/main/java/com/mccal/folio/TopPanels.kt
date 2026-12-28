@@ -109,7 +109,7 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
     onSystemPanel: (ShadePanel) -> Unit, showClock: Boolean = true, grouped: Boolean = true, sections: Boolean = false,
     ccControls: List<String> = CcControl.DEFAULTS, onCcControls: (List<String>) -> Unit = {},
     ccLayout: CcSavedLayout? = null, onCcLayout: (CcSavedLayout?) -> Unit = {},
-    ccSize: PanelSize = PanelSize.STANDARD, ccCentered: Boolean = false, ccLeft: Boolean = false, ncLayout: NcLayout = NcLayout.FULL_SCREEN, ccLook: CcLook = CcLook.CLEAR,
+    ccSize: PanelSize = PanelSize.STANDARD, ccCentered: Boolean = false, ccLeft: Boolean = false, ncLayout: NcLayout = NcLayout.FULL_SCREEN, ccLook: CcLook = CcLook.LIQUID,
     ccOptions: CcOptions = CcOptions(),
     focusModes: List<FocusMode> = emptyList(), activeFocus: String? = null, onFocus: (String?) -> Unit = {},
     onSwitchPanel: ((ShadePanel) -> Unit)? = null) {
@@ -1235,7 +1235,10 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
         val neededRows = maxOf(if (CcPage.MEDIA in extraPages) ccMediaRows(plan, focusOn) else 0, (if (slotMode) slotStarts.indices.toList() else plan.perPage.indices.toList()).maxOf { controlsRows(it) })
         // The editor's "Add a Control" row stands under its grid on the last page, so the pages are as tall as a grid plus that row while editing.
         val addRowShown = if (slotMode && edit.active) addRowHeight else 0.dp
-        val wantedHeight = cell * neededRows + gap * (neededRows - 1) + addRowShown
+        val liquidGridWidth = minOf(gridWidth, span(4))
+        val liquidHeight = ios27LiquidHeight(liquidGridWidth.value, cell.value, gap.value).dp
+        val baseWantedHeight = cell * neededRows + gap * (neededRows - 1) + addRowShown
+        val wantedHeight = if (LocalCcLook.current == CcLook.LIQUID && !edit.active) maxOf(baseWantedHeight, liquidHeight) else baseWantedHeight
         val pageHeight = if (pagesAvailable == null) wantedHeight else minOf(wantedHeight, pagesAvailable).coerceAtLeast(cell)
 
         // The sliders: beside the small controls with four columns, at the end of the top row with six or eight.
@@ -1382,7 +1385,8 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
             @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
             CompositionLocalProvider(androidx.compose.foundation.LocalOverscrollConfiguration provides null) {
             // The editor's pages never scroll (PNL-1): what does not fit is on another page.
-            val scrolls = !(slotMode && spec.page == CcPage.CONTROLS) && rowsNeeded > rowsFit
+            val showLiquid = LocalCcLook.current == CcLook.LIQUID && !edit.active && spec.page == CcPage.CONTROLS && spec.index == 0
+            val scrolls = if (showLiquid) liquidHeight > pageHeight else (!(slotMode && spec.page == CcPage.CONTROLS) && rowsNeeded > rowsFit)
             val pageScroll = rememberScrollState()
             // The page's own box, so a control held at its edge can be carried to the next page (see CcSlotGrid).
             var pageBox by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
@@ -1395,7 +1399,31 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                         val allPageControls = chosen.subList(before, before + (plan.perPage.getOrNull(spec.index) ?: 0))
                         val focusBesideCount = if (spec.index == 0 && focusOn && plan.focusOnFirst) minOf(2, allPageControls.size) else 0
                         val pageControls = allPageControls.drop(focusBesideCount)
-                        if (slotMode) {
+                        if (first && LocalCcLook.current == CcLook.LIQUID && !edit.active) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                                Ios27LiquidControlCenter(
+                                    status = status,
+                                    controls = controls,
+                                    media = media,
+                                    focusModes = focusModes,
+                                    activeFocus = activeFocus,
+                                    onFocus = onFocus,
+                                    gridWidth = liquidGridWidth,
+                                    cell = cell,
+                                    gap = gap,
+                                    panelOpen = panelOpen,
+                                    onOpenMedia = playing,
+                                    onAudioOutput = { controls.showVolumePanel() },
+                                    onOpenIntent = open,
+                                    onOpenFirst = openFirst,
+                                    onToggleRadio = { shizuku, tile, fallback ->
+                                        if (!modToggle(context, shizuku) && (tile == null || !ModQuickToggle.toggle(tile) { open(fallback) })) open(fallback)
+                                    },
+                                    brightnessSlider = brightnessSliderAt,
+                                    volumeSlider = volumeSliderAt,
+                                )
+                            }
+                        } else if (slotMode) {
                             // The Control Center editor: every module and control at its own place, the page's rows of them (see CcSlotGrid).
                             var slotConnectivityOpen by remember { mutableStateOf(false) }
                             val pageAt = spec.index.coerceIn(0, slotStarts.lastIndex)
@@ -1478,29 +1506,6 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                                 MediaModule(media, Modifier.size(span(if (cols >= 6) cols - 4 else 2), span(2)), cell, onOpen = playing, slimWhenIdle = dedupe, slot = span(2))
                             }
                         }
-                        if (first && LocalCcLook.current == CcLook.LIQUID && cols == 4 && !edit.active) {
-                            Ios27LiquidControlCenter(
-                                status = status,
-                                controls = controls,
-                                media = media,
-                                focusModes = focusModes,
-                                activeFocus = activeFocus,
-                                onFocus = onFocus,
-                                gridWidth = gridWidth,
-                                cell = cell,
-                                gap = gap,
-                                panelOpen = panelOpen,
-                                onOpenMedia = playing,
-                                onAudioOutput = { controls.showVolumePanel() },
-                                onOpenIntent = open,
-                                onOpenFirst = openFirst,
-                                onToggleRadio = { shizuku, tile, fallback ->
-                                    if (!modToggle(context, shizuku) && (tile == null || !ModQuickToggle.toggle(tile) { open(fallback) })) open(fallback)
-                                },
-                                brightnessSlider = brightnessSliderAt,
-                                volumeSlider = volumeSliderAt,
-                            )
-                        } else {
                         if (first) { if (cols >= 6) Row(horizontalArrangement = Arrangement.spacedBy(gap)) { topBlock(); sliders(span(2)) } else topBlock() }
                         // Focus: see focusModule.
                         // A small bar, as in the editor: two cells wide, with the first two controls beside it.
@@ -1533,7 +1538,6 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                                 row.forEach { c -> EditableControl(c, isOn(c), accent(c), cell, edit, onRemove = { changeControls(controlNames - c.name) }, reorder = reorder, onMove = moveControl, onNudge = { by -> changeControls(ccMoveControlBy(controlNames, c.name, by)) }, value = valueOf(c),
                                     settleIndex = if (first) pageControls.indexOf(c) else -1, panelOpen = panelOpen) { run(c) } }
                             }
-                        }
                         }
                         }
                         // Edit mode: "Add a Control" under the grid opens the gallery (the + in the header does the same).
@@ -1964,24 +1968,29 @@ internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: D
             // Two lines, so "Not Playing" stays whole at large text instead of shortening to "Not Playi…".
             Text(media?.title ?: stringResource(R.string.not_playing), color = if (media != null) Color.White else FolioGlass.secondary,
                 fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        } else Column(Modifier.fillMaxSize().padding(top = cell * .14f), verticalArrangement = Arrangement.SpaceBetween) {
+        } else Column(Modifier.fillMaxSize().padding(top = cell * .12f), verticalArrangement = Arrangement.SpaceBetween) {
             // The sides are padded row by row: the transport row below runs the full width, so each of its three controls is a third of the tile.
-            val artSize = if (onOutput != null) (cell * .48f).coerceAtMost(38.dp) else cell * .58f
-            Row(Modifier.padding(horizontal = cell * .14f), verticalAlignment = Alignment.Top) {
+            val liquidIdle = onOutput != null && media == null
+            val artSize = if (onOutput != null) (cell * .44f).coerceIn(30.dp, 36.dp) else cell * .58f
+            Row(Modifier.fillMaxWidth().padding(horizontal = cell * .14f), verticalAlignment = Alignment.Top) {
                 Box(Modifier.size(artSize).clip(RoundedCornerShape(artSize * .24f)).background(FolioGlass.raised), contentAlignment = Alignment.Center) {
                     val image = media?.art ?: media?.icon
                     if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Icon(Icons.Rounded.MusicNote, null, tint = FolioGlass.secondary, modifier = Modifier.size(artSize * .48f))
+                    else if (!liquidIdle) Icon(Icons.Rounded.MusicNote, null, tint = FolioGlass.secondary, modifier = Modifier.size(artSize * .48f))
                 }
-                Spacer(Modifier.width(cell * .08f))
-                Column(Modifier.weight(1f)) {
-                    Text(media?.title ?: stringResource(R.string.not_playing), color = if (media != null) Color.White else FolioGlass.secondary,
-                        fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = if (media == null) 2 else 1, overflow = TextOverflow.Ellipsis)
-                    media?.subtitle?.let { Text(it, color = FolioGlass.secondary, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (liquidIdle) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.width(cell * .08f))
+                    Column(Modifier.weight(1f)) {
+                        Text(media?.title ?: stringResource(R.string.not_playing), color = if (media != null) Color.White else FolioGlass.secondary,
+                            fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = if (media == null) 2 else 1, overflow = TextOverflow.Ellipsis)
+                        media?.subtitle?.let { Text(it, color = FolioGlass.secondary, fontSize = FolioType.GROUP_LABEL.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
                 }
                 if (onOutput != null) {
                     Spacer(Modifier.width(4.dp))
-                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f))
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f))
                         .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.cc_audio_output), onClick = onOutput)
                         .semantics { contentDescription = context.getString(R.string.cc_audio_output) },
                         contentAlignment = Alignment.Center) {
@@ -1989,7 +1998,15 @@ internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: D
                     }
                 }
             }
-            if (media != null) Box(Modifier.padding(horizontal = cell * .16f)) { MediaScrubber(media, artAccent?.let { Color(vividTint(it.toArgb())) }) } else Spacer(Modifier.height(1.dp))
+            if (liquidIdle) {
+                Text(stringResource(R.string.not_playing), color = Color.White,
+                    fontSize = FolioType.FOOTNOTE.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = cell * .14f))
+            } else if (media != null) {
+                Box(Modifier.padding(horizontal = cell * .16f)) { MediaScrubber(media, artAccent?.let { Color(vividTint(it.toArgb())) }) }
+            } else {
+                Spacer(Modifier.height(1.dp))
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // Tellerium: buttons go through ModMedia, which still reaches the player when its session was replaced.
                 val mediaContext = LocalContext.current
@@ -2001,11 +2018,15 @@ internal fun MediaTile(media: IslandActivity.Media?, modifier: Modifier, cell: D
                 }
                 Box(Modifier.testTag("cc-play").weight(1f).heightIn(min = FolioTouch.MIN.dp).clip(CircleShape).clickable(t != null) { ModMedia.send(mediaContext, media, ModMedia.Action.PLAY_PAUSE) },
                     contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(cell * .46f).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                        val shownPlaying = media?.let { ModMedia.shownPlaying(it, ModMedia.pending.collectAsStateWithLifecycle().value) } == true
-                        Icon(if (shownPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            stringResource(if (shownPlaying) R.string.pause else R.string.play),
-                            tint = if (t != null) Color.Black else Color.Black.copy(alpha = .35f), modifier = Modifier.size(cell * .26f))
+                    val shownPlaying = media?.let { ModMedia.shownPlaying(it, ModMedia.pending.collectAsStateWithLifecycle().value) } == true
+                    if (liquidIdle) {
+                        Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play), tint = Color.White, modifier = Modifier.size(cell * .42f))
+                    } else {
+                        Box(Modifier.size(cell * .46f).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                            Icon(if (shownPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                stringResource(if (shownPlaying) R.string.pause else R.string.play),
+                                tint = if (t != null) Color.Black else Color.Black.copy(alpha = .35f), modifier = Modifier.size(cell * .26f))
+                        }
                     }
                 }
                 Box(Modifier.testTag("cc-next").weight(1f).heightIn(min = FolioTouch.MIN.dp).clip(CircleShape).clickable(t != null) { ModMedia.send(mediaContext, media, ModMedia.Action.NEXT) }, contentAlignment = Alignment.Center) {

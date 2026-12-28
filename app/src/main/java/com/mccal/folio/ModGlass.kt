@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -52,10 +53,10 @@ internal fun Modifier.liquidGlassTile(shape: Shape, onLight: Boolean): Modifier 
     val stroke = max(1.1f, w / 52f)
     // iOS 27 liquid-glass rim: bright top-left specular catch fading across sides with a crisp bottom-right bounce.
     val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = if (onLight) .85f else .78f),
-        .32f to Color.White.copy(alpha = if (onLight) .18f else .14f),
-        .68f to Color.White.copy(alpha = .03f),
-        1f to ink.copy(alpha = if (onLight) .24f else .38f),
+        0f to FolioColors.LiquidGlassRimWarm.copy(alpha = if (onLight) .88f else .84f),
+        .32f to Color.White.copy(alpha = if (onLight) .22f else .18f),
+        .68f to Color.White.copy(alpha = .04f),
+        1f to FolioColors.LiquidGlassRimCool.copy(alpha = if (onLight) .28f else .44f),
         start = Offset(0f, 0f), end = Offset(w, h))
     val foot = Brush.verticalGradient(0f to Color.Transparent, .72f to Color.Transparent, 1f to Color.Black.copy(alpha = if (onLight) .09f else .18f))
     val rimStroke = Stroke(stroke * 2f)
@@ -64,37 +65,45 @@ internal fun Modifier.liquidGlassTile(shape: Shape, onLight: Boolean): Modifier 
         drawPath(path, bloom)
         drawPath(path, foot)
         drawContent()
-        drawPath(path, rim, style = rimStroke)
+        clipPath(path) { drawPath(path, rim, style = rimStroke) }
     }
 }
 
 /**
- * Subtle iOS 27 liquid-glass bevel and top specular catch drawn over standard rounded-square app icons.
- * Cached per size with zero clip paths and zero per-frame allocations.
+ * Deeper, glossier iOS 27 liquid-glass bevel and top specular catch drawn inside rounded-square/squircle app icons.
+ * Cached per size with zero per-frame allocations.
  */
 internal fun Modifier.iosIconRim(shape: Shape): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val path = Path().apply { addOutline(outline) }
     val w = size.width; val h = size.height
     val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = .16f),
-        .28f to Color.White.copy(alpha = .04f),
-        .5f to Color.Transparent,
-        .86f to Color.Transparent,
-        1f to Color.Black.copy(alpha = .12f),
+        0f to Color.White.copy(alpha = .24f),
+        .24f to Color.White.copy(alpha = .07f),
+        .48f to Color.Transparent,
+        .84f to Color.Transparent,
+        1f to Color.Black.copy(alpha = .18f),
+    )
+    val gloss = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = .16f), Color.Transparent),
+        center = Offset(w * .24f, h * .12f),
+        radius = max(w, h) * .62f,
     )
     val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = .48f),
-        .35f to Color.White.copy(alpha = .10f),
-        .7f to Color.White.copy(alpha = .04f),
-        1f to Color.White.copy(alpha = .24f),
+        0f to FolioColors.LiquidGlassRimWarm.copy(alpha = .72f),
+        .28f to Color.White.copy(alpha = .20f),
+        .66f to Color.White.copy(alpha = .06f),
+        1f to FolioColors.LiquidGlassRimCool.copy(alpha = .44f),
         start = Offset(0f, 0f), end = Offset(w, h),
     )
-    val rimStroke = Stroke(max(1f, w / 60f) * 2f)
+    val rimStroke = Stroke(max(1.2f, w / 44f) * 2f)
     onDrawWithContent {
         drawContent()
-        drawPath(path, sheen)
-        drawPath(path, rim, style = rimStroke)
+        clipPath(path) {
+            drawPath(path, sheen)
+            drawPath(path, gloss)
+            drawPath(path, rim, style = rimStroke)
+        }
     }
 }
 
@@ -108,26 +117,26 @@ internal fun Modifier.liquidDockGlass(shape: Shape, onLight: Boolean = false, st
     val w = size.width; val h = size.height
     val fill = Brush.verticalGradient(
         if (onLight) listOf(Color.White.copy(alpha = .54f), Color.White.copy(alpha = .38f))
-        else listOf(FolioColors.LiquidDockTop.copy(alpha = .52f), FolioColors.LiquidDockBottom.copy(alpha = .62f)),
+        else listOf(FolioColors.LiquidDockTop.copy(alpha = .54f), FolioColors.LiquidDockBottom.copy(alpha = .66f)),
     )
     val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = (if (onLight) .38f else .22f) * strength),
-        .38f to Color.White.copy(alpha = .04f * strength),
+        0f to Color.White.copy(alpha = (if (onLight) .42f else .28f) * strength),
+        .36f to Color.White.copy(alpha = .05f * strength),
         1f to Color.Transparent,
     )
     val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = (if (onLight) .85f else .68f) * strength),
-        .45f to Color.White.copy(alpha = .20f * strength),
-        .8f to Color.White.copy(alpha = .12f * strength),
-        1f to Color.White.copy(alpha = (if (onLight) .55f else .42f) * strength),
+        0f to FolioColors.LiquidGlassRimWarm.copy(alpha = (if (onLight) .88f else .76f) * strength),
+        .42f to Color.White.copy(alpha = .22f * strength),
+        .78f to Color.White.copy(alpha = .14f * strength),
+        1f to FolioColors.LiquidGlassRimCool.copy(alpha = (if (onLight) .60f else .48f) * strength),
         start = Offset(0f, 0f), end = Offset(w, h),
     )
-    val rimStroke = Stroke(max(1f, 1.15.dp.toPx()))
+    val rimStroke = Stroke(max(1.2f, 1.25.dp.toPx()) * 2f)
     onDrawWithContent {
         drawPath(path, fill)
         drawPath(path, sheen)
         drawContent()
-        drawPath(path, rim, style = rimStroke)
+        clipPath(path) { drawPath(path, rim, style = rimStroke) }
     }
 }
 
@@ -269,8 +278,8 @@ internal fun Modifier.liquidTouch(depth: Float = .97f, lean: Float = 6f, enabled
     // Lean is plain state while the finger moves (no coroutine per move event) and springs home on release.
     val shiftX = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val shiftY = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val press = FolioMotion.spring<Float>(.62f to 700f)
-    val release = FolioMotion.spring<Float>(.5f to 420f)
+    val press = FolioMotion.spring<Float>(.62f to 900f)
+    val release = FolioMotion.spring<Float>(.48f to 520f)
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     this.pointerInput(Unit) {
         kotlinx.coroutines.coroutineScope {
@@ -331,22 +340,24 @@ internal fun Modifier.glossyGlass(shape: Shape, strength: Float = 1f): Modifier 
     val outline: Outline = shape.createOutline(size, layoutDirection, this)
     val path = Path().apply { addOutline(outline) }
     val w = size.width; val h = size.height
-    val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = .18f * strength), .42f to Color.White.copy(alpha = .03f * strength),
+    val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = .20f * strength), .42f to Color.White.copy(alpha = .03f * strength),
         1f to Color.Transparent)
     val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = .12f * strength), Color.Transparent),
         center = Offset(w * .5f, h * 1.05f), radius = max(w, h) * .72f)
     val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = .82f * strength),
-        .35f to Color.White.copy(alpha = .24f * strength),
-        .72f to Color.White.copy(alpha = .10f * strength),
-        1f to Color.White.copy(alpha = .46f * strength),
+        0f to FolioColors.LiquidGlassRimWarm.copy(alpha = .86f * strength),
+        .35f to Color.White.copy(alpha = .26f * strength),
+        .72f to Color.White.copy(alpha = .11f * strength),
+        1f to FolioColors.LiquidGlassRimCool.copy(alpha = .54f * strength),
         start = Offset(0f, 0f), end = Offset(w, h))
     val rimStroke = Stroke(max(1f, 1.15.dp.toPx()) * 2f)
     onDrawWithContent {
         drawContent()
-        drawPath(path, sheen)
-        drawPath(path, glow)
-        drawPath(path, rim, style = rimStroke)
+        clipPath(path) {
+            drawPath(path, sheen)
+            drawPath(path, glow)
+            drawPath(path, rim, style = rimStroke)
+        }
     }
 }
 
