@@ -156,7 +156,7 @@ android {
         // SoftwareUpdate.isNewer orders by the version name. Codes only ever rise, so the older formula's 607 is
         // still below this one's 6070.
         versionName = folioVersion
-        manifestPlaceholders["modAppName"] = "Folio" // mod: the app's full name; Tellerium Launcher in release
+        manifestPlaceholders["modAppName"] = "Ghee Launcher" // mod: the app's full name
         versionCode = folioVersion.substringBefore('-').split('.').map(String::toInt).let { parts ->
             require(parts.size in 3..4) { "folioVersion needs MAJOR.MINOR.PATCH, and may add .HOTFIX: was $folioVersion" }
             val hotfix = parts.getOrElse(3) { 0 }
@@ -185,7 +185,7 @@ android {
                 "proguard-rules.pro",
             )
             if (releaseStoreFile != null) signingConfig = signingConfigs.getByName("release")
-            manifestPlaceholders["appLabel"] = "Folio"
+            manifestPlaceholders["appLabel"] = "Ghee Launcher"
         }
         // Optimized like release (R8, no debuggable JIT slowdown) but signed with the local debug key, so it
         // installs over a debug build and keeps Folio's data. Use this to judge real smoothness on the phone.
@@ -193,16 +193,16 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
-            // Its own app ("Folio Dev") so test builds install next to the signed release instead of over it.
+            // Its own app ("Ghee Dev") so test builds install next to the signed release instead of over it.
             applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLabel"] = "Folio Dev"
+            manifestPlaceholders["appLabel"] = "Ghee Dev"
         }
         // Same app id as "fast", so one build installs over the other and Folio Dev keeps its layout and settings.
         // Only the name differs, because that is the one place you can tell them apart on the phone, and it matters:
         // a debug build is far slower, so frame numbers taken on one mean nothing next to numbers from the other.
         getByName("debug") {
             applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLabel"] = "Folio Debug"
+            manifestPlaceholders["appLabel"] = "Ghee Launcher"
         }
     }
     // "fast" uses release's no-op tracing/diagnostic sources.
@@ -306,9 +306,9 @@ android {
     defaultConfig { versionName = "$folioVersion.$modRevision" }
     buildTypes.getByName("release") {
         applicationIdSuffix = ".liquid"
-        // Tellerium: the icon's label is short enough never to be cut off; the full name is the app's name.
-        manifestPlaceholders["appLabel"] = "Tellerium"
-        manifestPlaceholders["modAppName"] = "Tellerium Launcher"
+        // Ghee Launcher: set full app name for launcher and Settings.
+        manifestPlaceholders["appLabel"] = "Ghee Launcher"
+        manifestPlaceholders["modAppName"] = "Ghee Launcher"
     }
 }
 // The released APK's version code: upstream's code times 100 plus the revision, so each mod build installs over the last
@@ -321,9 +321,9 @@ androidComponents {
     }
 }
 
-// Tellerium strings: every English, Korean and Chinese string and plural that says "Folio" gets a copy saying "Tellerium",
+// Ghee strings: every English, Korean and Chinese string and plural that says "Folio" gets a copy saying "Ghee",
 // generated into the release build's own resources (which win over main's). Upstream's strings.xml is never edited, so
-// official updates still merge cleanly. Static mod resources (the Tellerium icon) live in src/mod/res.
+// official updates still merge cleanly. Static mod resources (the Ghee icon) live in src/mod/res.
 abstract class TelleriumStringsTask : DefaultTask() {
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val resDir: DirectoryProperty
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val modResDir: DirectoryProperty
@@ -340,7 +340,7 @@ abstract class TelleriumStringsTask : DefaultTask() {
             val own = File(modResDir.get().asFile, dir.name).listFiles().orEmpty().filter { it.extension == "xml" }
                 .flatMap { f -> Regex("""name="([^"]+)"""").findAll(f.readText()).map { it.groupValues[1] }.toList() }.toSet()
             val changed = element.findAll(text).filter { word.containsMatchIn(it.groupValues[4]) && it.groupValues[2] !in own && !it.groupValues[2].startsWith("mod_") }
-                .map { word.replace(it.value, "Tellerium") }.toList()
+                .map { word.replace(it.value, "Ghee") }.toList()
             if (changed.isEmpty()) return@forEach
             File(out, dir.name).apply { mkdirs() }.resolve("tellerium_strings.xml").writeText(
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" + root + "\n" + changed.joinToString("\n") { "    " + it } + "\n</resources>\n")
