@@ -1288,7 +1288,9 @@ fun LauncherScreen(
             val dockBarFull = (dockPitchBase * shownDock.size + 16f).dp
             val iosAlignedDockFull = if (iosBottomDock && shownDock.size <= MIN_DOCK_SLOTS) maxOf(dockBarFull, geometry.gridWidth.dp) else dockBarFull
             // More dock apps than the window has room for: the bar stops at the room it has and scrolls.
-            val fromRoom = if (geometry.dockBarRoom > 0f) minOf(iosAlignedDockFull, geometry.dockBarRoom.dp) else iosAlignedDockFull
+            val iosMaxDockWidth = (contentWidth - FolioSpace.LARGE.dp * 2).coerceAtLeast(0.dp)
+            val fromRoomBase = if (geometry.dockBarRoom > 0f) minOf(iosAlignedDockFull, geometry.dockBarRoom.dp) else iosAlignedDockFull
+            val fromRoom = if (iosBottomDock) minOf(fromRoomBase, iosMaxDockWidth) else fromRoomBase
             // Half folded like a book, the bar lives on the trailing half and must not reach across the hinge.
             val dockBarWidth = if (geometry.horizontalDock && hinge?.active == true && hinge.vertical) minOf(fromRoom, contentWidth / 2 - 8.dp) else fromRoom
             val dockBarScrolls = iosAlignedDockFull > dockBarWidth
@@ -1451,7 +1453,11 @@ fun LauncherScreen(
             val besideHome = if (geometry.expanded) panelWidth.coerceAtLeast(0.dp) else 0.dp
             OwnMethod { Column(Modifier.align(if (iosBottomDock) Alignment.BottomCenter else if (state.leftHanded) Alignment.BottomEnd else Alignment.BottomStart)
                 .then(if (iosBottomDock) Modifier.fillMaxWidth().navigationBarsPadding() else Modifier.width(pagerWidth))
-                .onSizeChanged { bottomControlsHeight = with(density) { it.height.toDp() } }
+                .padding(bottom = if (iosBottomDock) dockBarBottom + dockBarHeightShown.dp else 0.dp)
+                .onSizeChanged {
+                    val measured = with(density) { it.height.toDp() }
+                    bottomControlsHeight = if (iosBottomDock) measured.coerceAtLeast(FolioTouch.MIN.dp + FolioSpace.COMFY.dp) else measured
+                }
                 // In edit mode the page is pushed down for the bar, so these controls drop a little to stay clear of the last row.
                 // Not on a window whose page scrolls: the last row is reached by scrolling, and a dropped shelf would run into the
                 // system gesture bar and sit under a widget's remove badge.
@@ -1461,9 +1467,9 @@ fun LauncherScreen(
                         alpha = 1f - libraryProgress(nativePager.currentPage, nativePager.currentPageOffsetFraction, libraryPhysical)
                     }
                 }
-                .padding(start = if (iosBottomDock || state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
-                    end = if (iosBottomDock || !state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
-                    bottom = if (iosBottomDock) dockBarBottom + dockBarHeightShown.dp + FolioSpace.COMPACT.dp else FolioSpace.SNUG.dp),
+                .padding(start = if (iosBottomDock) FolioSpace.LARGE.dp else if (state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
+                    end = if (iosBottomDock) FolioSpace.LARGE.dp else if (!state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
+                    bottom = if (iosBottomDock) FolioSpace.COMFY.dp else FolioSpace.SNUG.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 // A page that scrolls runs under these controls, so on such a window they rest on a glass shelf tinted against Home's
                 // ink (a dark tint under white icons, a light one under dark icons): they stay readable over any widget or wallpaper
@@ -1484,10 +1490,11 @@ fun LauncherScreen(
                     val nothingOpen = rememberGateOpen(FeatureGate.HOME_STRIP_NOTHING)
                     val stripNow = stripView(state.homeStrip, atRest, nothingOpen)
                     val hideSideShelfIcons = iosBottomDock && !drag.active && stripNow == StripView.PILL
-                    if (!drag.active && (firstHome > 0 || discoverMode)) IconButton(onClick = openDiscover, Modifier.size(FolioTouch.MIN.dp).alpha(if (hideSideShelfIcons) 0f else 1f).testTag("discover-page-link")) {
+                    val shelfSideHeight = if (hideSideShelfIcons) 34.dp else FolioTouch.MIN.dp
+                    if (!drag.active && (firstHome > 0 || discoverMode)) IconButton(onClick = openDiscover, Modifier.width(FolioTouch.MIN.dp).height(shelfSideHeight).alpha(if (hideSideShelfIcons) 0f else 1f).testTag("discover-page-link")) {
                         Icon(Icons.Rounded.Explore, stringResource(R.string.discover), tint = LocalHomeInk.current.primary.copy(alpha = .65f), modifier = Modifier.size(geometry.controlGlyph.dp))
                     } else if (iosBottomDock && !drag.active) {
-                        Spacer(Modifier.size(FolioTouch.MIN.dp))
+                        Spacer(Modifier.width(FolioTouch.MIN.dp).height(shelfSideHeight))
                     }
                     // iOS: a "Search" capsule where the page dots are; the dots come back while paging or editing.
                     // iOS: drag sideways along the Search pill or the dots to scrub through Home pages, a tick per page.
@@ -1581,7 +1588,7 @@ fun LauncherScreen(
                             }
                         }
                     }
-                    IconButton(onClick = openLibrary, Modifier.size(FolioTouch.MIN.dp).alpha(if (hideSideShelfIcons) 0f else 1f).testTag("library-page-link")) {
+                    IconButton(onClick = openLibrary, Modifier.width(FolioTouch.MIN.dp).height(shelfSideHeight).alpha(if (hideSideShelfIcons) 0f else 1f).testTag("library-page-link")) {
                         Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.all_apps_page), tint = LocalHomeInk.current.primary.copy(alpha = if (pager.currentPage == homePages) 1f else .6f), modifier = Modifier.size(geometry.controlGlyph.dp))
                     }
                 }
@@ -1595,7 +1602,9 @@ fun LauncherScreen(
             androidx.compose.animation.AnimatedVisibility(
                 visible = undoPillShown && state.canUndoEdit && sheet.isEmpty() && !drag.active,
                 // Above the dock when it runs along the bottom, not on top of its icons.
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomControlsHeight + FolioSpace.COMFY.dp +
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (iosBottomDock)
+                    dockBarBottom + dockBarHeightShown.dp + bottomControlsHeight + FolioSpace.COMFY.dp
+                else bottomControlsHeight + FolioSpace.COMFY.dp +
                     (if (geometry.horizontalDock && !geometry.dockBesideRail) (geometry.dockBarHeight + 8f).dp else 0.dp)),
                 // Settle in, Firm out; Reduce Motion fades in place with no slide (DYN-6, DYN-11).
                 enter = if (LocalReduceMotion.current) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(FolioMotion.FADE_MS))

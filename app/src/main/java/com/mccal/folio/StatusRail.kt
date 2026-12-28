@@ -214,8 +214,9 @@ internal fun Ios27TopStatusBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = FolioSpace.XL.dp)
             .heightIn(min = 28.dp)
-            .padding(horizontal = FolioSpace.LARGE.dp)
             .testTag("ios27-top-status"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -267,7 +268,7 @@ internal fun Ios27TopStatusBar(
                 )
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
+            horizontalArrangement = Arrangement.spacedBy(FolioSpace.SNUG.dp),
         ) {
             if (status.airplane) {
                 Icon(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), tint = ink, modifier = Modifier.size(14.dp))
