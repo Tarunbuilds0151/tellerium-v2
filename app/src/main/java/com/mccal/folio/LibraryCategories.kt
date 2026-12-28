@@ -97,9 +97,18 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
         // Mod: the whole tile opens the category (a tap on one of its icons used to launch that app instead), and it
         // gives under the finger like every other glass surface.
         val tileBounds = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+        val cardShape = RoundedCornerShape(FolioRadius.PANEL.dp)
+        val glassCard = androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = .24f), Color.White.copy(alpha = .12f))
+        )
+        val glassRim = androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = .48f), Color.White.copy(alpha = .16f), Color.White.copy(alpha = .32f))
+        )
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)
-            .then(Modifier.onGloballyPositioned { tileBounds[0] = it.boundsInWindow() }).liquidTouch(.95f, 0f).clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(FolioGlass.card)
-            .border(FolioGlass.edge, RoundedCornerShape(FolioRadius.PANEL.dp))
+            .then(Modifier.onGloballyPositioned { tileBounds[0] = it.boundsInWindow() }).liquidTouch(.95f, 0f).clip(cardShape)
+            .background(Color.Black.copy(alpha = .18f), cardShape)
+            .background(glassCard, cardShape)
+            .border(1.dp, glassRim, cardShape)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = showAllText) { ModFolderOrigin.rect = tileBounds[0]; onOpen() }.padding(FolioSpace.MEDIUM.dp)) {
             val gap = 10.dp
             val cell = ((maxWidth - gap) / 2).coerceAtLeast(0.dp)  // a card measured very narrow mid-resize must not give a negative corner (crash on a window-size change)
@@ -130,8 +139,10 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
         }
         // iOS sets a category's title on two lines ("Productivity & Finan..." was cut at one, 27 Oct sweep F08); two 12 sp lines still fit the 48 dp target.
         Text(title, color = labelColor, fontSize = FolioType.GROUP_LABEL.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            lineHeight = (FolioType.GROUP_LABEL * 1.25f).sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = FolioSpace.SNUG.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen)
-                .heightIn(min = FolioTouch.MIN.dp).wrapContentHeight(Alignment.CenterVertically))
+            lineHeight = (FolioType.GROUP_LABEL * 1.25f).sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .45f), blurRadius = 6f)),
+            modifier = Modifier.padding(top = FolioSpace.TINY.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen)
+                .heightIn(min = FolioTouch.MIN.dp).wrapContentHeight(Alignment.Top))
     }
 }
 

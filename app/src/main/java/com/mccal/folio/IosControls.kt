@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -109,24 +110,43 @@ internal fun IosSlider(value: Float, onValueChange: (Float) -> Unit, valueRange:
 /** iOS search field: frosted rounded capsule, magnifier, placeholder and a clear button. */
 @Composable
 internal fun IosSearchField(query: String, onQuery: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
-    fieldModifier: Modifier = Modifier, ink: Color = Color.White, onSearch: (() -> Unit)? = null) {
+    fieldModifier: Modifier = Modifier, ink: Color = Color.White, centered: Boolean = false, pillGlass: Boolean = false,
+    onSearch: (() -> Unit)? = null) {
     // 40 dp at the normal text size, taller only when larger text needs it (A11Y-12). The row is as tall as its
     // content (IntrinsicSize.Min), so the clear button's fillMaxHeight fills the field, not the space around it.
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.ROW.dp)).background(ink.copy(alpha = .12f))
-        .heightIn(min = 40.dp).height(IntrinsicSize.Min).padding(start = FolioSpace.COMPACT.dp, end = FolioSpace.HAIR.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Search, null, tint = ink.copy(alpha = .55f), modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f)) {
+    val shape = if (pillGlass) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(FolioRadius.ROW.dp)
+    val centeredIdle = centered && query.isEmpty()
+    Row(modifier.fillMaxWidth().clip(shape)
+        .then(if (pillGlass) Modifier.background(Color.Black.copy(alpha = .16f), shape).background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = .22f), Color.White.copy(alpha = .11f))), shape
+        ).border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = .45f), Color.White.copy(alpha = .18f))), shape)
+        else Modifier.background(ink.copy(alpha = .12f), shape))
+        .heightIn(min = if (pillGlass) 46.dp else 40.dp).height(IntrinsicSize.Min)
+        .padding(start = if (centeredIdle) FolioSpace.MEDIUM.dp else FolioSpace.COMPACT.dp, end = if (centeredIdle) FolioSpace.MEDIUM.dp else FolioSpace.HAIR.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (centeredIdle) Arrangement.Center else Arrangement.Start) {
+        if (!centeredIdle) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Search, null, tint = ink.copy(alpha = if (pillGlass) .85f else .55f), modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Box(if (centeredIdle) Modifier else Modifier.weight(1f), contentAlignment = if (centeredIdle) Alignment.Center else Alignment.CenterStart) {
             // The placeholder is drawn inside the field, so TalkBack takes it as the field's name. Beside the field it
             // lay under it, and Compose leaves a covered node out of what TalkBack sees: a nameless "Edit box".
-            androidx.compose.foundation.text.BasicTextField(query, onQuery, fieldModifier.fillMaxWidth(), singleLine = true,
+            androidx.compose.foundation.text.BasicTextField(query, onQuery,
+                if (centeredIdle) fieldModifier else fieldModifier.fillMaxWidth(), singleLine = true,
                 textStyle = TextStyle(color = ink, fontSize = FolioType.BODY.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(ink),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
                 decorationBox = { field ->
-                    Box {
-                        if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = .55f), fontSize = FolioType.BODY.sp, maxLines = 1)
-                        field()
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        if (centeredIdle) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Search, null, tint = ink.copy(alpha = .88f), modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Box {
+                            if (query.isEmpty()) androidx.compose.material3.Text(placeholder, color = ink.copy(alpha = if (pillGlass) .88f else .55f), fontSize = FolioType.BODY.sp, maxLines = 1)
+                            field()
+                        }
                     }
                 })
         }

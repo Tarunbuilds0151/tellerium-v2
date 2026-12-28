@@ -1951,7 +1951,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             editor.putString("state_v10_backup", legacyRaw)
         dockMirrorJson(s.dock).let { if (it != null) editor.putString(DOCK_MIRROR_KEY, it) else editor.remove(DOCK_MIRROR_KEY) }
         if (ios27Migrated) {
-            editor.putBoolean("ios27_defaults_v2", true)
+            editor.putBoolean("ios27_defaults_v3", true)
             ios27Migrated = false
         }
         editor.putString("state", data.toString()).putBoolean("initialized", true)
@@ -2001,6 +2001,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
             expanded = s.expanded.copy(dockPlacement = DockPlacement.BOTTOM),
             portrait = s.portrait?.copy(dockPlacement = DockPlacement.BOTTOM),
             fullWidthRestore = emptyMap(),
+            leftPage = "NONE",
             verticalStatus = false,
             ccLook = CcLook.LIQUID,
             homeStrip = HomeStrip.SEARCH,
@@ -2012,7 +2013,7 @@ class LauncherModel(application: Application, private val readOnly: Boolean) : A
 
     private fun load(): LauncherState = traced("Folio.decodeState") { runCatching {
         val loaded = decodeLauncherState(prefs.getString("state", "{}") ?: "{}", legacyRaw, prefs.getString(DOCK_MIRROR_KEY, null))
-        if (!readOnly && !prefs.getBoolean("ios27_defaults_v2", false)) {
+        if (!readOnly && !prefs.getBoolean("ios27_defaults_v3", false)) {
             ios27Migrated = true
             migrateIos27Defaults(loaded)
         } else loaded

@@ -57,7 +57,7 @@ internal fun AppLibrary(
     val appOptionsLabel = stringResource(R.string.app_options)
     val glass = !editing
     val palette = LocalDuoPalette.current
-    val ink = if (glass) Ink else MaterialTheme.colorScheme.onSurface
+    val ink = if (glass) Color.White else MaterialTheme.colorScheme.onSurface
     val pinned = remember(state.homeSlots, state.leadingSlots) {
         (state.homeSlots.asSequence() + state.leadingSlots.asSequence()).filterNotNull().toSet()
     }
@@ -144,13 +144,11 @@ internal fun AppLibrary(
         CategoryFolder(stringResource(category.title), categorized[category].orEmpty(), onDismiss = { openCategory = null },
             onLaunch = { openCategory = null; onLaunchFrom(it, null) }, onActions = { openCategory = null; onActions(it) })
     }
-    Surface(modifier, shape = RoundedCornerShape(FolioRadius.PANEL.dp),
-        color = if (glass) Glass.copy(alpha = .48f) else MaterialTheme.colorScheme.surface,
+    Surface(modifier, shape = if (glass) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(FolioRadius.PANEL.dp),
+        color = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = ink,
-        border = if (glass) BorderStroke(1.dp, Color.White.copy(alpha = .38f)) else null) {
-        Column(Modifier.background(Brush.verticalGradient(if (glass)
-            listOf(Color.White.copy(alpha = .09f), Color.Transparent) else listOf(Color.Transparent, Color.Transparent)))
-            .padding(horizontal = FolioSpace.LARGE.dp).padding(top = 18.dp)) {
+        border = null) {
+        Column(Modifier.padding(horizontal = FolioSpace.XL.dp).padding(top = if (editing) FolioSpace.LARGE.dp else FolioSpace.SMALL.dp)) {
             // iOS App Library has no title bar, just its search field; choosing Home apps keeps a title and count.
             if (editing) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.choose_home_apps_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -160,9 +158,10 @@ internal fun AppLibrary(
                 IosChip(selected = !showWork, onClick = { showWork = false }, label = { Text(stringResource(R.string.personal)) })
                 IosChip(selected = showWork, onClick = { showWork = true }, label = { Text(stringResource(R.string.work)) })
             }
-            IosSearchField(query, onQuery, if (editing) stringResource(R.string.search_apps) else stringResource(R.string.app_library), Modifier.padding(vertical = FolioSpace.MEDIUM.dp),
+            IosSearchField(query, onQuery, if (editing) stringResource(R.string.search_apps) else stringResource(R.string.app_library),
+                Modifier.padding(top = FolioSpace.SMALL.dp, bottom = FolioSpace.XL.dp),
                 fieldModifier = (if (editing) Modifier else Modifier.focusRequester(searchFocus)).testTag(if (editing) "pin-search" else "library-search"),
-                ink = ink, onSearch = {
+                ink = ink, centered = glass, pillGlass = glass, onSearch = {
                     if (!editing && query.isNotBlank()) openEnterSearch(context, state, query)
                 })
             var libraryWidth by remember { mutableStateOf(360.dp) }

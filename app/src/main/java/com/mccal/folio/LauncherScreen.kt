@@ -1205,8 +1205,13 @@ fun LauncherScreen(
                                 }
                                 // Tellerium: the dock bar fades away over the library, so the library takes its room too; the library
                                 // dock, when on, keeps its own room at the bottom.
-                                .padding(top = FolioSpace.LARGE.dp, bottom = (if (geometry.horizontalDock && !homeEdit.active && !drag.active) controlsSpace + FolioSpace.SMALL.dp else bottomSpace) +
-                                    (if (ModLibrary.dockOn && geometry.horizontalDock && !homeEdit.active && !drag.active) LIBRARY_DOCK_ROOM else 0.dp))
+                                .then(if (!state.verticalStatus && geometry.horizontalDock) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+                                .padding(
+                                    top = if (!state.verticalStatus && geometry.horizontalDock) FolioSpace.XL.dp + FolioSpace.SMALL.dp else FolioSpace.LARGE.dp,
+                                    bottom = if (!state.verticalStatus && geometry.horizontalDock) FolioSpace.SMALL.dp
+                                    else (if (geometry.horizontalDock && !homeEdit.active && !drag.active) controlsSpace + FolioSpace.SMALL.dp else bottomSpace) +
+                                        (if (ModLibrary.dockOn && geometry.horizontalDock && !homeEdit.active && !drag.active) LIBRARY_DOCK_ROOM else 0.dp)
+                                )
                                 .padding(libraryEdges(geometry.horizontalDock && !geometry.dockBesideRail && state.verticalStatus, preset.dockWidth, state.leftHanded,
                                     spansWindow = geometry.horizontalDock && !geometry.dockBesideRail)).testTag("library-page"),
                             drag = drag, page = visibleHomePages, onLaunchFrom = onLaunchFrom, onTurnOnWork = { model.turnOnWork(it) }, place = libraryPlace)
@@ -1358,7 +1363,7 @@ fun LauncherScreen(
             }
             // Tellerium: the App Library's own dock (ModLibrary), in where the Home dock steps out. It sits centred under the
             // library, and re-centres across the whole width as the library widens when the status pill steps aside.
-            val libraryDockWanted = ModLibrary.dockOn && !homeEdit.active && !drag.active && sheet.isEmpty()
+            val libraryDockWanted = ModLibrary.dockOn && !homeEdit.active && !drag.active && sheet.isEmpty() && !(!state.verticalStatus && geometry.horizontalDock)
             val libraryDockShown by remember(libraryDockWanted, nativePager, libraryPhysical) {
                 derivedStateOf { libraryDockWanted && nativePager.currentPage + nativePager.currentPageOffsetFraction > libraryPhysical - 1 + .02f }
             }
@@ -1451,12 +1456,15 @@ fun LauncherScreen(
                 // Not on a window whose page scrolls: the last row is reached by scrolling, and a dropped shelf would run into the
                 // system gesture bar and sit under a widget's remove badge.
                 .offset(y = animateDpAsState(if (!homeEdit.active || geometry.controlShelf) 0.dp else if (geometry.expanded) JIGGLE_BAR_CONTROLS_DROP else JIGGLE_BAR_CONTROLS_DROP_FOLDED, label = "controls drop").value)
+                .graphicsLayer {
+                    if (iosBottomDock) {
+                        alpha = 1f - libraryProgress(nativePager.currentPage, nativePager.currentPageOffsetFraction, libraryPhysical)
+                    }
+                }
                 .padding(start = if (iosBottomDock || state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
                     end = if (iosBottomDock || !state.leftHanded) 0.dp else besideHome + FolioSpace.LARGE.dp,
                     bottom = if (iosBottomDock) dockBarBottom + dockBarHeightShown.dp + FolioSpace.COMPACT.dp else FolioSpace.SNUG.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!isDefaultHome && !homeEdit.active && !drag.active) PreviewBar(onUseAsHome = { sheet = ""; onMakeDefault() },
-                    onExit = { launcherActivity.moveTaskToBack(true) })
                 // A page that scrolls runs under these controls, so on such a window they rest on a glass shelf tinted against Home's
                 // ink (a dark tint under white icons, a light one under dark icons): they stay readable over any widget or wallpaper
                 // without a blur, and the shelf's strength follows the Glass setting.

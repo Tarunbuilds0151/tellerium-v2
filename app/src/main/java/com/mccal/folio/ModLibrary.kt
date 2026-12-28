@@ -68,7 +68,7 @@ internal object ModLibrary {
     private var loaded = false
 
     /** The library dock shows on the App Library. */
-    var dockOn by mutableStateOf(true); private set
+    var dockOn by mutableStateOf(false); private set
     /** The status pill steps aside on the App Library, and the library widens into its room. */
     var hidePill by mutableStateOf(false); private set
     /** Your folder order, by category name; empty means automatic (most apps first). */
@@ -84,7 +84,7 @@ internal object ModLibrary {
         if (loaded) return
         loaded = true
         val p = context.applicationContext.getSharedPreferences(PREFS, 0)
-        dockOn = p.getBoolean("dock", true)
+        dockOn = p.getBoolean("dock", false)
         hidePill = p.getBoolean("hidePill", false)
         folderOrder = runCatching { JSONArray(p.getString("folders", "[]")).let { a -> (0 until a.length()).map(a::getString) } }.getOrDefault(emptyList())
         appOrder = runCatching {
