@@ -65,14 +65,110 @@ internal object ModShizuku {
                 || shell("cmd connectivity airplane-mode ${if (on) "disable" else "enable"}") // shell commands, not text // english-only
         }
         Radio.MOBILE_DATA -> {
-            val on = global(context, "mobile_data") == 1
-            shell("svc data ${if (on) "disable" else "enable"}") // shell commands, not text // english-only
+            val on = ModRadioState.isMobileDataEnabled(context) ?: (global(context, "mobile_data") == 1)
+            shell("svc data ${if (on) "disable" else "enable"} || cmd phone data ${if (on) "disable" else "enable"}") // shell commands, not text // english-only
         }
         Radio.BLUETOOTH -> {
-            val on = global(context, "bluetooth_on") != 0
+            val on = ModRadioState.isBluetoothEnabled(context) ?: (global(context, "bluetooth_on") != 0)
             shell("cmd bluetooth_manager ${if (on) "disable" else "enable"} || svc bluetooth ${if (on) "disable" else "enable"}") // shell commands, not text // english-only
         }
     }
+
+    /** Toggles Wi-Fi Hotspot silently via Shizuku ITetheringConnector binder or --oneshot shell helper. */
+    fun toggleHotspot(context: Context, enable: Boolean? = null, onDone: (Boolean) -> Unit = {}): Boolean {
+        if (!ready(context)) return false
+        val app = context.applicationContext
+        Thread {
+            val target = enable ?: !(ModRadioState.isHotspotEnabled(app) ?: false)
+            val ok = runCatching {
+                toggleHotspotBinder(target) || shell(
+                    "CLASSPATH=${app.applicationInfo.sourceDir} app_process /system/bin ${ModShellServer::class.java.name} --oneshot hotspot ${if (target) "on" else "off"}" // english-only
+                )
+            }.getOrDefault(false)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                ModRadioState.refreshSoon(app)
+                onDone(ok)
+            }
+        }.start()
+        return true
+    }
+
+    /** Toggles Battery Saver / Low Power mode silently via Shizuku shell. */
+    fun toggleLowPower(context: Context, enable: Boolean? = null, onDone: (Boolean) -> Unit = {}): Boolean {
+        if (!ready(context)) return false
+        val app = context.applicationContext
+        Thread {
+            val current = app.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode
+                ?: (global(app, "low_power") == 1) // english-only
+            val target = enable ?: !current
+            val flag = if (target) 1 else 0
+            val ok = runCatching {
+                shell("cmd power set-mode $flag || settings put global low_power $flag") // english-only
+            }.getOrDefault(false)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                ModRadioState.refreshSoon(app)
+                onDone(ok)
+            }
+        }.start()
+        return true
+    }
+
+    /** Runs an arbitrary shell command through Shizuku off the main thread. */
+    fun runShell(context: Context, command: String, onDone: (Boolean) -> Unit = {}): Boolean {
+        if (!ready(context)) return false
+        val app = context.applicationContext
+        Thread {
+            val ok = shell(command)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                ModRadioState.refreshSoon(app)
+                onDone(ok)
+            }
+        }.start()
+        return true
+    }
+
+    private fun toggleHotspotBinder(enable: Boolean): Boolean = runCatching {
+        val raw = SystemServiceHelper.getSystemService("tethering") ?: return false // english-only
+        val target = ShizukuBinderWrapper(raw)
+        val itcClass = Class.forName("android.net.ITetheringConnector") // english-only
+        val listenerBinder = object : android.os.Binder() {
+            override fun getInterfaceDescriptor() = "android.net.IIntResultListener" // english-only
+        }
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            data.writeInterfaceToken("android.net.ITetheringConnector") // english-only
+            val methodName = if (enable) "startTethering" else "stopTethering" // english-only
+            val code = SystemServiceHelper.getTransactionCode("android.net.ITetheringConnector\$Stub", methodName) ?: return false // english-only
+            val method = itcClass.methods.firstOrNull { it.name == methodName } ?: return false
+            if (enable) {
+                val builderCls = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder") // english-only
+                val builder = builderCls.getConstructor(Int::class.javaPrimitiveType).newInstance(0)
+                runCatching { builderCls.getDeclaredMethod("setExemptFromEntitlementCheck", Boolean::class.javaPrimitiveType).invoke(builder, true) }
+                val req = builderCls.getMethod("build").invoke(builder)!!
+                val parcelable = (runCatching { req.javaClass.getMethod("getParcel").invoke(req) }.getOrNull() as? android.os.Parcelable)
+                    ?: (req as? android.os.Parcelable)
+                    ?: return false
+                data.writeInt(1)
+                parcelable.writeToParcel(data, 0)
+            } else {
+                data.writeInt(0)
+            }
+            if (method.parameterCount >= 4) {
+                data.writeString(SHELL)
+                data.writeString(null)
+            } else if (method.parameterCount == 3) {
+                data.writeString(SHELL)
+            }
+            data.writeStrongBinder(listenerBinder)
+            target.transact(code, data, reply, 0)
+            if (reply.dataSize() > 0) reply.readException()
+            true
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }.getOrDefault(false)
 
     /** One binder transaction on a system service, as the shell user. False if the method isn't there on this Android. */
     private fun binder(service: String, iface: String, method: String, args: Parcel.() -> Unit): Boolean {
@@ -83,7 +179,7 @@ internal object ModShizuku {
             data.writeInterfaceToken(iface)
             data.args()
             target.transact(code, data, reply, 0)
-            reply.readException()
+            if (reply.dataSize() > 0) reply.readException()
             true
         } catch (_: Throwable) { false } finally { data.recycle(); reply.recycle() }
     }
@@ -97,9 +193,13 @@ internal object ModShizuku {
     }.getOrDefault(false)
 }
 
-/** Control Center's first choice for a radio: Shizuku when ready (asking for its permission the first time). */
-internal fun modToggle(context: Context, radio: ModShizuku.Radio): Boolean = if (!ModShell.inPlace(context)) false else if (ModShell.toggle(context, radio)) true else when (ModShizuku.state(context)) {
-    ModShizuku.State.READY -> { ModShizuku.selfProvision(context); ModShizuku.toggle(context, radio) }
-    ModShizuku.State.NEEDS_PERMISSION -> { ModShizuku.requestPermission(); false }
+/** Control Center's first choice for a radio: running Wireless ADB helper, Shizuku when ready, or paired Wireless ADB. */
+internal fun modToggle(context: Context, radio: ModShizuku.Radio): Boolean = when {
+    ModShell.ready.value -> ModShell.toggle(context, radio)
+    ModShizuku.ready(context) -> {
+        ModShizuku.selfProvision(context)
+        ModShizuku.toggle(context, radio) { ModRadioState.refreshSoon(context) }
+    }
+    ModShell.paired(context) -> ModShell.toggle(context, radio)
     else -> false
 }

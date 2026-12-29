@@ -2999,4 +2999,42 @@
         <item quantity="one">%d app</item>
         <item quantity="other">%d apps</item>
     </plurals>
+    <!-- iOS 27 Liquid Glass Control Center, Overlays & Native Toggles -->
+    <string name="cc_tile_wifi">Wi-Fi</string>
+    <string name="cc_tile_bluetooth">Bluetooth</string>
+    <string name="cc_tile_airplane">Airplane Mode</string>
+    <string name="cc_tile_flashlight">Flashlight</string>
+    <string name="cc_tile_autorotate">Auto-Rotate</string>
+    <string name="cc_tile_rotation_lock">Rotation Lock</string>
+    <string name="cc_tile_focus">Focus</string>
+    <string name="cc_tile_dnd">Do Not Disturb</string>
+    <string name="cc_tile_volume">Volume</string>
+    <string name="cc_tile_brightness">Brightness</string>
+    <string name="cc_auto_brightness_pill">Auto-Brightness</string>
+    <string name="cc_state_on">On</string>
+    <string name="cc_state_off">Off</string>
+    <string name="cc_percent">%1$d%%</string>
+    <string name="cc_volume_title">Volume</string>
+    <string name="cc_brightness_title">Display Brightness</string>
+    <string name="native_toggle_setup_title">Enable One-Tap Toggles</string>
+    <string name="native_toggle_setup_body">Folio can toggle Wi-Fi, Mobile Data, Bluetooth, Airplane Mode, Hotspot, and Low Power silently with Shizuku or Wireless Debugging.</string>
+    <string name="native_toggle_setup_hint">Tip: Long-press any connectivity tile anytime to open Android Settings.</string>
+    <string name="native_toggle_use_shizuku">Allow Shizuku</string>
+    <string name="native_toggle_open_shizuku">Open Shizuku</string>
+    <string name="native_toggle_setup_wireless">Set Up Wireless Debugging</string>
+    <string name="native_toggle_open_settings">Open System Settings</string>
+    <string name="native_toggle_not_now">Not Now</string>
+    <string name="native_toggle_shizuku_ready">Shizuku connected</string>
+    <string name="native_toggle_wireless_ready">Wireless Debugging paired</string>
+    <string name="native_toggle_permission_needed">Allow Modify System Settings to adjust this control.</string>
+    <string name="native_toggle_dnd_permission_needed">Allow Do Not Disturb access to toggle Focus.</string>
+    <string name="native_toggle_flashlight_unavailable">Flashlight isn\'t available on this device.</string>
+    <string name="native_toggle_failed_hint">Couldn\'t toggle %1$s. Long-press the tile to open Settings.</string>
+    <string name="mod_shell_hotspot_tile">Hotspot</string>
+    <string name="mod_shell_low_power_tile">Low Power</string>
+    <string name="mod_shell_liquid_badge">One-Tap Control Center</string>
+    <string name="mod_shell_shizuku_status_ready">Shizuku is active and authorized</string>
+    <string name="mod_shell_shizuku_status_permission">Shizuku is running — tap to authorize</string>
+    <string name="mod_shell_shizuku_status_stopped">Shizuku is installed but not started</string>
+    <string name="mod_shell_wireless_status_ready">Wireless Debugging helper is ready</string>
 </resources>

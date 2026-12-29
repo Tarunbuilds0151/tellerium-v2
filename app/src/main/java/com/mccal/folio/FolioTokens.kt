@@ -170,6 +170,20 @@ internal object FolioColors {
     val WeatherBlueBottom = Color(0xFF0E3799)
     val WeatherSunGold = Color(0xFFFFD426)
     val LiquidLightCard = Color(0xFFF6F7FB)
+    /** iOS 27 Liquid Glass translucent surface bases, 1.dp specular rim gradient, and active tile tints. */
+    val LiquidGlassSurface = Color(0x26FFFFFF)
+    val LiquidGlassSurfaceDark = Color(0x381C1C1E)
+    val LiquidGlassRimTopLeft = Color(0x45FFFFFF)
+    val LiquidGlassRimBottomRight = Color(0x12FFFFFF)
+    val LiquidGlassRimHighlight = Color(0x78FFFFFF)
+    val LiquidGlassRimTrailing = Color(0x24FFFFFF)
+    val LiquidActiveWhite = Color(0xF2FFFFFF)
+    val IosIndigo = Color(0xFF5E5CE6)
+    val LiquidOverlayBackdrop = Color(0x8C090A0D)
+    val LiquidSliderTrack = Color(0x381C1C1E)
+    val LiquidSliderFill = Color(0xF2FFFFFF)
+    val LiquidIconOnWhite = Color(0xFF111114)
+    val LiquidIconOnGlass = Color(0xF2FFFFFF)
 }
 
 /**
@@ -200,6 +214,8 @@ internal val LocalAccent = androidx.compose.runtime.staticCompositionLocalOf { F
  * comment beside it. See docs/standards/design.md (DES-6).
  */
 internal object FolioSpace {
+    /** 1.dp specular glass border stroke width. */
+    const val HAIRLINE = 1
     const val HAIR = 2
     const val TINY = 4
     const val SNUG = 6
@@ -244,6 +260,62 @@ internal object FolioRadius {
     /** Floating iOS 27 bottom dock capsule and liquid-glass Control Center card radii. */
     const val LIQUID_DOCK = 32
     const val LIQUID_CARD = 26
+    const val LIQUID_OVERLAY = 28
+    const val LIQUID_PILL = 22
+}
+
+/**
+ * Shared iOS 27 Liquid Glass dimensions, typography metrics, and interaction physics.
+ * Kept in FolioTokens.kt so screens and overlays use tokenized constants without hardcoded literals.
+ */
+internal object FolioLiquid {
+    const val RIM_WIDTH = 1
+    const val COMPACT_SCREEN_WIDTH = 390
+    const val CC_HORIZONTAL_PADDING = 16
+    const val CC_GUTTER = 12
+    const val CC_TILE_CIRCLE = 73
+    const val CC_CAPSULE_WIDTH = 158
+    const val CC_CAPSULE_HEIGHT = 68
+    const val CC_SLIDER_WIDTH = 73
+    const val CC_SLIDER_HEIGHT = 158
+    const val CC_BOTTOM_PADDING = 12
+    const val CC_BACKDROP_BLUR = 30
+    const val OVERLAY_BLUR = 28
+    const val VOLUME_CAPSULE_WIDTH = 72
+    const val VOLUME_CAPSULE_HEIGHT = 240
+    const val VOLUME_CAPSULE_GAP = 16
+    const val VOLUME_ICON_SIZE = 24
+    const val VOLUME_ICON_BOTTOM_PAD = 18
+    const val BRIGHTNESS_CAPSULE_WIDTH = 110
+    const val BRIGHTNESS_CAPSULE_HEIGHT = 280
+    const val BRIGHTNESS_ICON_SIZE = 28
+    const val BRIGHTNESS_ICON_BOTTOM_PAD = 22
+    const val AUTO_PILL_HEIGHT = 44
+    const val SETUP_CARD_MAX_WIDTH = 340
+    const val CC_HOLD_CARD_WIDTH = 280
+    const val CC_TILE_ICON_SIZE = 26
+    const val CC_CAPSULE_ICON_SIZE = 22
+    const val CC_SLIDER_ICON_SIZE = 22
+    const val CC_SLIDER_ICON_BOTTOM_PAD = 14
+    const val OVERDRAG_SHIFT = 8
+    const val PRESS_SCALE = 0.94f
+    const val OVERDRAG_STRETCH_MAX = 1.045f
+    const val NC_CLOCK_TOP = 12
+    const val NC_HEADER_GAP = 16
+    const val NC_DATE_SP = 15
+    const val NC_TIME_SP = 56
+    const val NC_TIME_LINE_SP = 58
+    const val STEP_BADGE_SIZE = 28
+    const val STEP_CHECK_ICON_SIZE = 18
+
+    fun specularRimBrush(highlighted: Boolean = false): androidx.compose.ui.graphics.Brush =
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = if (highlighted) {
+                listOf(FolioColors.LiquidGlassRimHighlight, FolioColors.LiquidGlassRimTrailing)
+            } else {
+                listOf(FolioColors.LiquidGlassRimTopLeft, FolioColors.LiquidGlassRimBottomRight)
+            }
+        )
 }
 
 /**

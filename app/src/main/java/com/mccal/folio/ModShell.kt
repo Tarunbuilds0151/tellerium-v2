@@ -367,18 +367,23 @@ internal object ModShell {
     fun ping(context: Context) = send(context, ModShellServer.HELLO).also { readyState.value = it }
 
     /**
-     * Control Center's toggle through the helper. Once Quick Toggles is set up it always takes the tap: if the helper is
-     * not running (a restart, an update) it is started again first. False only when Quick Toggles was never set up.
+     * Control Center's toggle through the helper. Once Quick Toggles is paired it executes silently on tap: if the helper
+     * is not running (e.g. after a restart or update) it is started automatically first. False only when not paired.
      */
     fun toggle(context: Context, radio: ModShizuku.Radio, onDone: (Boolean) -> Unit = {}): Boolean {
+        val command = when (radio) {
+            ModShizuku.Radio.WIFI -> "wifi toggle" // english-only
+            ModShizuku.Radio.MOBILE_DATA -> "data toggle" // english-only
+            ModShizuku.Radio.AIRPLANE -> "airplane toggle" // english-only
+            ModShizuku.Radio.BLUETOOTH -> "bt toggle" // english-only
+        }
+        return toggleCommand(context, command, onDone)
+    }
+
+    /** Executes a named [ModShellServer] command (e.g. hotspot/lowpower/radio) off the main thread whenever paired. */
+    fun toggleCommand(context: Context, command: String, onDone: (Boolean) -> Unit = {}): Boolean {
         if (!paired(context)) return false
         val app = context.applicationContext
-        val command = when (radio) {
-            ModShizuku.Radio.WIFI -> "wifi toggle"
-            ModShizuku.Radio.MOBILE_DATA -> "data toggle"
-            ModShizuku.Radio.AIRPLANE -> "airplane toggle"
-            ModShizuku.Radio.BLUETOOTH -> "bt toggle"
-        }
         Thread {
             var ok = send(app, command)
             if (!ok && startHelper(app)) ok = send(app, command)
@@ -477,8 +482,12 @@ class ModShellJob : JobService() {
  */
 object ModShellServer {
     /** Bumped when the helper learns new commands, so Tellerium replaces a helper an older version left running. */
-    const val HELLO = "hello-3"
+    const val HELLO = "hello-4"
     @JvmStatic fun main(args: Array<String>) {
+        if (args.isNotEmpty() && args[0] == "--oneshot") { // english-only
+            val ok = run(args.drop(1).joinToString(" "), "")
+            kotlin.system.exitProcess(if (ok) 0 else 1)
+        }
         val port = args[0].toInt(); val token = args[1]; val pkg = args.getOrElse(2) { "" }
         val server = java.net.ServerSocket(port, 8, java.net.InetAddress.getByName("127.0.0.1"))
         while (true) {
@@ -499,18 +508,28 @@ object ModShellServer {
 
     private fun run(command: String, pkg: String): Boolean {
         val script = when (command) {
-            "ping" -> return true
+            "ping" -> return true // english-only
             HELLO -> return true
             // The helper reads the current state itself (an app may not read these settings on Android 12+) and flips it.
             "wifi toggle" -> "if [ \"\$(settings get global wifi_on)\" = \"0\" ]; then cmd wifi set-wifi-enabled enabled || svc wifi enable; else cmd wifi set-wifi-enabled disabled || svc wifi disable; fi" // english-only
-            "data toggle" -> "if [ \"\$(settings get global mobile_data)\" = \"1\" ]; then svc data disable; else svc data enable; fi" // english-only
+            "data toggle" -> "if [ \"\$(settings get global mobile_data)\" = \"1\" ]; then svc data disable || cmd phone data disable; else svc data enable || cmd phone data enable; fi" // english-only
             "airplane toggle" -> "if [ \"\$(settings get global airplane_mode_on)\" = \"1\" ]; then cmd connectivity airplane-mode disable; else cmd connectivity airplane-mode enable; fi" // english-only
             "bt toggle" -> "if [ \"\$(settings get global bluetooth_on)\" = \"0\" ]; then cmd bluetooth_manager enable || svc bluetooth enable; else cmd bluetooth_manager disable || svc bluetooth disable; fi" // english-only
-            "stop" -> { Thread { Thread.sleep(200); kotlin.system.exitProcess(0) }.start(); return true }
+            "hotspot toggle" -> return setHotspotEnabled(!isHotspotActive()) // english-only
+            "hotspot on" -> return setHotspotEnabled(true) // english-only
+            "hotspot off" -> return setHotspotEnabled(false) // english-only
+            "lowpower toggle" -> "if [ \"\$(settings get global low_power)\" = \"1\" ]; then cmd power set-mode 0 || settings put global low_power 0; else cmd power set-mode 1 || settings put global low_power 1; fi" // english-only
+            "lowpower on" -> "cmd power set-mode 1 || settings put global low_power 1" // english-only
+            "lowpower off" -> "cmd power set-mode 0 || settings put global low_power 0" // english-only
+            "autorotate on" -> "settings put system accelerometer_rotation 1" // english-only
+            "autorotate off" -> "settings put system accelerometer_rotation 0" // english-only
+            "dnd on" -> "cmd notification set_dnd priority" // english-only
+            "dnd off" -> "cmd notification set_dnd off" // english-only
+            "stop" -> { Thread { Thread.sleep(200); kotlin.system.exitProcess(0) }.start(); return true } // english-only
             "wifi on" -> "cmd wifi set-wifi-enabled enabled || svc wifi enable" // english-only
             "wifi off" -> "cmd wifi set-wifi-enabled disabled || svc wifi disable" // english-only
-            "data on" -> "svc data enable" // english-only
-            "data off" -> "svc data disable" // english-only
+            "data on" -> "svc data enable || cmd phone data enable" // english-only
+            "data off" -> "svc data disable || cmd phone data disable" // english-only
             "airplane on" -> "cmd connectivity airplane-mode enable" // english-only
             "airplane off" -> "cmd connectivity airplane-mode disable" // english-only
             "bt on" -> "cmd bluetooth_manager enable || svc bluetooth enable" // english-only
@@ -520,28 +539,275 @@ object ModShellServer {
         }
         return runCatching { Runtime.getRuntime().exec(arrayOf("sh", "-c", script)).waitFor() == 0 }.getOrDefault(false)
     }
+
+    private fun isHotspotActive(): Boolean {
+        val binderState = runCatching {
+            val smClass = Class.forName("android.os.ServiceManager") // english-only
+            val wifiBinder = smClass.getMethod("getService", String::class.java).invoke(null, "wifi") as? android.os.IBinder // english-only
+                ?: return@runCatching null
+            val stubClass = Class.forName("android.net.wifi.IWifiManager\$Stub") // english-only
+            val code = stubClass.getDeclaredField("TRANSACTION_getWifiApEnabledState").apply { isAccessible = true }.getInt(null) // english-only
+            val data = android.os.Parcel.obtain()
+            val reply = android.os.Parcel.obtain()
+            try {
+                data.writeInterfaceToken("android.net.wifi.IWifiManager") // english-only
+                wifiBinder.transact(code, data, reply, 0)
+                reply.readException()
+                val state = reply.readInt()
+                state == 13 || state == 12
+            } finally {
+                data.recycle()
+                reply.recycle()
+            }
+        }.getOrNull()
+        if (binderState != null) return binderState
+        return runCatching {
+            val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", "dumpsys wifi | grep -qiE 'SoftApManager.*STARTED|curState=Started|mWifiApState=13'")) // english-only
+            proc.waitFor() == 0
+        }.getOrDefault(false)
+    }
+
+    private fun setHotspotEnabled(enable: Boolean): Boolean {
+        val binderOk = runCatching {
+            val smClass = Class.forName("android.os.ServiceManager") // english-only
+            val rawBinder = smClass.getMethod("getService", String::class.java).invoke(null, "tethering") as? android.os.IBinder // english-only
+                ?: return@runCatching false
+            val itcClass = Class.forName("android.net.ITetheringConnector") // english-only
+            val stubClass = Class.forName("android.net.ITetheringConnector\$Stub") // english-only
+            val listenerBinder = object : android.os.Binder() {
+                override fun getInterfaceDescriptor() = "android.net.IIntResultListener" // english-only
+            }
+            val data = android.os.Parcel.obtain()
+            val reply = android.os.Parcel.obtain()
+            try {
+                data.writeInterfaceToken("android.net.ITetheringConnector") // english-only
+                val methodName = if (enable) "startTethering" else "stopTethering" // english-only
+                val method = itcClass.methods.firstOrNull { it.name == methodName } ?: return@runCatching false
+                val code = stubClass.getDeclaredField("TRANSACTION_$methodName").apply { isAccessible = true }.getInt(null) // english-only
+                if (enable) {
+                    val builderCls = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder") // english-only
+                    val builder = builderCls.getConstructor(Int::class.javaPrimitiveType).newInstance(0)
+                    runCatching { builderCls.getDeclaredMethod("setExemptFromEntitlementCheck", Boolean::class.javaPrimitiveType).invoke(builder, true) }
+                    val req = builderCls.getMethod("build").invoke(builder)!!
+                    val parcelable = (runCatching { req.javaClass.getMethod("getParcel").invoke(req) }.getOrNull() as? android.os.Parcelable)
+                        ?: (req as? android.os.Parcelable)
+                        ?: return@runCatching false
+                    data.writeInt(1)
+                    parcelable.writeToParcel(data, 0)
+                } else {
+                    data.writeInt(0)
+                }
+                if (method.parameterCount >= 4) {
+                    data.writeString("com.android.shell") // english-only
+                    data.writeString(null)
+                } else if (method.parameterCount == 3) {
+                    data.writeString("com.android.shell") // english-only
+                }
+                data.writeStrongBinder(listenerBinder)
+                rawBinder.transact(code, data, reply, 0)
+                if (reply.dataSize() > 0) reply.readException()
+                true
+            } finally {
+                data.recycle()
+                reply.recycle()
+            }
+        }.getOrDefault(false)
+        if (binderOk) return true
+        val fallback = if (enable) "cmd connectivity tether wifi on" else "cmd wifi stop-softap || cmd connectivity tether wifi off" // english-only
+        return runCatching { Runtime.getRuntime().exec(arrayOf("sh", "-c", fallback)).waitFor() == 0 }.getOrDefault(false)
+    }
 }
 
 /**
- * Tellerium: what Control Center's Wi-Fi and mobile data tiles show. Wi-Fi is on when it is switched on (not only when
- * joined), mobile data when data is switched on (not only when there is signal), read through public APIs and refreshed
- * when Control Center opens and just after a tap, so a toggle shows at once.
+ * Tellerium: live system state for Control Center & overlays, synced via public APIs, broadcasts, ContentObservers,
+ * and CameraManager.TorchCallback so toggles and sliders stay accurate immediately and after external changes.
  */
 internal object ModRadioState {
     var wifiOn by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
         private set
     var dataOn by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
         private set
+    var bluetoothOn by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+        private set
+    var airplaneOn by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+        private set
+    var hotspotOn by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+        private set
+    var lowPowerOn by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+        private set
+    var flashlightOn by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var autoRotateOn by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var dndOn by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var brightness by androidx.compose.runtime.mutableStateOf(0.5f)
+        private set
+    var autoBrightnessOn by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var mediaVolume by androidx.compose.runtime.mutableStateOf(0.5f)
+        private set
+    var ringVolume by androidx.compose.runtime.mutableStateOf(0.5f)
+        private set
+    var alarmVolume by androidx.compose.runtime.mutableStateOf(0.5f)
+        private set
+
+    @Volatile private var observing = false
+    @Volatile private var torchCameraId: String? = null
+
+    fun ensureObserving(context: Context) {
+        val app = context.applicationContext
+        refresh(app)
+        if (observing) return
+        synchronized(this) {
+            if (observing) return
+            observing = true
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) {
+                    if (intent.action == "android.net.wifi.WIFI_AP_STATE_CHANGED") { // english-only
+                        val st = intent.getIntExtra("wifi_state", -1) // english-only
+                        if (st == 13 || st == 12) hotspotOn = true
+                        else if (st == 11 || st == 10) hotspotOn = false
+                    }
+                    refresh(app)
+                }
+            }
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+                addAction("android.net.wifi.WIFI_AP_STATE_CHANGED") // english-only
+                addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                addAction("android.media.VOLUME_CHANGED_ACTION") // english-only
+                addAction(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION)
+                @Suppress("DEPRECATION")
+                addAction(android.net.ConnectivityManager.CONNECTIVITY_ACTION)
+            }
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(receiver, filter)
+            }
+
+            val observer = object : android.database.ContentObserver(mainHandler) {
+                override fun onChange(selfChange: Boolean) {
+                    refresh(app)
+                }
+            }
+            val uris = listOfNotNull(
+                runCatching { Settings.Global.getUriFor("mobile_data") }.getOrNull(), // english-only
+                runCatching { Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON) }.getOrNull(),
+                runCatching { Settings.Global.getUriFor(Settings.Global.BLUETOOTH_ON) }.getOrNull(),
+                runCatching { Settings.Global.getUriFor("low_power") }.getOrNull(), // english-only
+                runCatching { Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION) }.getOrNull(),
+                runCatching { Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS) }.getOrNull(),
+                runCatching { Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE) }.getOrNull(),
+            )
+            for (uri in uris) {
+                runCatching { app.contentResolver.registerContentObserver(uri, false, observer) }
+            }
+
+            runCatching {
+                val cm = app.getSystemService(android.hardware.camera2.CameraManager::class.java) ?: return@runCatching
+                torchCameraId = findFlashCameraId(cm)
+                cm.registerTorchCallback(object : android.hardware.camera2.CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        if (torchCameraId == null || cameraId == torchCameraId) {
+                            torchCameraId = cameraId
+                            flashlightOn = enabled
+                        }
+                    }
+
+                    override fun onTorchModeUnavailable(cameraId: String) {
+                        if (cameraId == torchCameraId) flashlightOn = false
+                    }
+                }, mainHandler)
+            }
+        }
+    }
+
+    internal fun findFlashCameraId(cm: android.hardware.camera2.CameraManager): String? = runCatching {
+        cm.cameraIdList.firstOrNull { id ->
+            val chars = cm.getCameraCharacteristics(id)
+            chars.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                chars.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        } ?: cm.cameraIdList.firstOrNull { id ->
+            cm.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+    }.getOrNull()
+
+    fun isMobileDataEnabled(context: Context): Boolean? =
+        if (context.checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) null
+        else runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java)?.isDataEnabled }.getOrNull()
+            ?: runCatching { Settings.Global.getInt(context.contentResolver, "mobile_data", 0) == 1 }.getOrNull() // english-only
+
+    fun isBluetoothEnabled(context: Context): Boolean? = runCatching {
+        context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled
+    }.getOrNull() ?: runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0 }.getOrNull()
+
+    fun isHotspotEnabled(context: Context): Boolean? = runCatching {
+        val wm = context.getSystemService(android.net.wifi.WifiManager::class.java) ?: return@runCatching null
+        val apState = runCatching { wm.javaClass.getMethod("getWifiApState").invoke(wm) as? Int }.getOrNull() // english-only
+        if (apState != null) return@runCatching apState == 13 || apState == 12
+        wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) as? Boolean // english-only
+    }.getOrNull() ?: runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().any { iface ->
+            iface.isUp && !iface.isLoopback && (iface.name.startsWith("ap") || iface.name.startsWith("swlan") || iface.name == "wlan1") // english-only
+        }
+    }.getOrNull()
 
     fun refresh(context: Context) {
         wifiOn = runCatching { context.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled }.getOrNull()
-        // ACCESS_NETWORK_STATE is a normal permission (always granted); the explicit check is what lint asks for.
-        dataOn = if (context.checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) null
-            else runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java)?.isDataEnabled }.getOrNull()
+        dataOn = isMobileDataEnabled(context)
+        bluetoothOn = isBluetoothEnabled(context)
+        airplaneOn = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 }.getOrNull()
+        hotspotOn = isHotspotEnabled(context)
+        lowPowerOn = runCatching { context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode }.getOrNull()
+            ?: runCatching { Settings.Global.getInt(context.contentResolver, "low_power", 0) == 1 }.getOrNull() // english-only
+        autoRotateOn = runCatching { Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1 }.getOrDefault(false)
+        dndOn = runCatching {
+            val filter = context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter
+                ?: NotificationManager.INTERRUPTION_FILTER_ALL
+            filter != NotificationManager.INTERRUPTION_FILTER_ALL && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        }.getOrDefault(false)
+        runCatching {
+            val cr = context.contentResolver
+            autoBrightnessOn = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) ==
+                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            brightness = (Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128).coerceIn(0, 255) / 255f).coerceIn(0f, 1f)
+        }
+        runCatching {
+            val am = context.getSystemService(android.media.AudioManager::class.java) ?: return@runCatching
+            fun norm(stream: Int): Float {
+                val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
+                return (am.getStreamVolume(stream).toFloat() / max).coerceIn(0f, 1f)
+            }
+            mediaVolume = norm(android.media.AudioManager.STREAM_MUSIC)
+            ringVolume = norm(android.media.AudioManager.STREAM_RING)
+            alarmVolume = norm(android.media.AudioManager.STREAM_ALARM)
+        }
+    }
+
+    internal fun setOptimisticFlashlight(on: Boolean) { flashlightOn = on }
+    internal fun setOptimisticAutoRotate(on: Boolean) { autoRotateOn = on }
+    internal fun setOptimisticDnd(on: Boolean) { dndOn = on }
+    internal fun setOptimisticBrightness(value: Float, auto: Boolean) {
+        brightness = value.coerceIn(0f, 1f)
+        autoBrightnessOn = auto
+    }
+    internal fun setOptimisticVolume(stream: Int, value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        when (stream) {
+            android.media.AudioManager.STREAM_MUSIC -> mediaVolume = clamped
+            android.media.AudioManager.STREAM_RING -> ringVolume = clamped
+            android.media.AudioManager.STREAM_ALARM -> alarmVolume = clamped
+        }
     }
 
     fun refreshSoon(context: Context) {
+        val app = context.applicationContext
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        for (delay in longArrayOf(0, 400, 1_200, 3_000)) main.postDelayed({ refresh(context) }, delay)
+        for (delay in longArrayOf(0, 350, 900, 2_200)) main.postDelayed({ refresh(app) }, delay)
     }
 }

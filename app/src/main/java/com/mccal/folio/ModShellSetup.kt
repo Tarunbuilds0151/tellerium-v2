@@ -1,24 +1,31 @@
 package com.mccal.folio
 
+import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -33,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -56,10 +64,224 @@ class ModShellSetupActivity : androidx.activity.ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
-                Box(Modifier.fillMaxSize().background(FolioColors.SecondaryBackground)
-                    .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(FolioColors.SecondaryBackground)
+                        .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+                ) {
                     ModShellSetupContent(onDone = { finish() })
                 }
+            }
+        }
+    }
+}
+
+/**
+ * iOS 27 Liquid Glass Tier 3 prompt shown when an unprivileged user taps a connectivity or power toggle without
+ * Shizuku or Wireless Debugging configured. Wired directly to [ModShellSetupActivity], Shizuku authorization,
+ * and a System Settings fallback.
+ */
+@Composable
+internal fun NativeToggleSetupPrompt(
+    kind: NativeToggleKind?,
+    onDismiss: () -> Unit,
+    onOpenSettings: ((NativeToggleKind) -> Unit)? = null,
+) {
+    if (kind == null) return
+    val context = LocalContext.current
+    var shizukuState by remember { mutableStateOf(ModShizuku.state(context)) }
+    val shellReady by ModShell.ready.collectAsStateWithLifecycle()
+    val shellPaired = remember(kind, shellReady) { ModShell.paired(context) }
+
+    LaunchedEffect(kind) {
+        while (true) {
+            shizukuState = ModShizuku.state(context)
+            if (shizukuState == ModShizuku.State.READY || ModShell.ready.value) {
+                ModQuickToggle.performNativeToggle(context, kind, onNeedsSetup = {})
+                onDismiss()
+                break
+            }
+            delay(700)
+        }
+    }
+
+    val backdropModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.fillMaxSize().blur(FolioLiquid.OVERLAY_BLUR.dp)
+    } else {
+        Modifier.fillMaxSize()
+    }
+    val cardShape = RoundedCornerShape(FolioRadius.LIQUID_OVERLAY.dp)
+    val pillShape = RoundedCornerShape(FolioRadius.LIQUID_PILL.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FolioColors.LiquidOverlayBackdrop)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(backdropModifier)
+        Column(
+            modifier = Modifier
+                .padding(horizontal = FolioSpace.XL.dp)
+                .widthIn(max = FolioLiquid.SETUP_CARD_MAX_WIDTH.dp)
+                .clip(cardShape)
+                .background(FolioColors.LiquidGlassSurfaceDark)
+                .background(FolioColors.LiquidGlassSurface)
+                .border(
+                    width = FolioLiquid.RIM_WIDTH.dp,
+                    brush = FolioLiquid.specularRimBrush(),
+                    shape = cardShape,
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(FolioSpace.XL.dp),
+            verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.native_toggle_setup_title),
+                color = FolioColors.LiquidActiveWhite,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.native_toggle_setup_body),
+                color = FolioColors.SecondaryLabel,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            val statusLabel = when {
+                shizukuState == ModShizuku.State.READY -> stringResource(R.string.native_toggle_shizuku_ready)
+                shizukuState == ModShizuku.State.NEEDS_PERMISSION -> stringResource(R.string.mod_shell_shizuku_status_permission)
+                shizukuState == ModShizuku.State.NOT_RUNNING -> stringResource(R.string.mod_shell_shizuku_status_stopped)
+                shellPaired -> stringResource(R.string.native_toggle_wireless_ready)
+                else -> null
+            }
+            if (statusLabel != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(FolioRadius.CARD.dp))
+                        .background(FolioColors.LiquidGlassSurface)
+                        .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(), RoundedCornerShape(FolioRadius.CARD.dp))
+                        .padding(horizontal = FolioSpace.MEDIUM.dp, vertical = FolioSpace.SMALL.dp),
+                ) {
+                    Text(
+                        text = statusLabel,
+                        color = FolioColors.LiquidActiveWhite,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            if (shizukuState == ModShizuku.State.NEEDS_PERMISSION || shizukuState == ModShizuku.State.NOT_RUNNING) {
+                val shizukuActionText = if (shizukuState == ModShizuku.State.NEEDS_PERMISSION) {
+                    stringResource(R.string.native_toggle_use_shizuku)
+                } else {
+                    stringResource(R.string.native_toggle_open_shizuku)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(FolioLiquid.AUTO_PILL_HEIGHT.dp)
+                        .clip(pillShape)
+                        .background(FolioColors.IosBlue)
+                        .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(highlighted = true), pillShape)
+                        .clickable {
+                            if (shizukuState == ModShizuku.State.NEEDS_PERMISSION) {
+                                ModShizuku.requestPermission()
+                            } else {
+                                context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let { // english-only
+                                    runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = shizukuActionText,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(FolioLiquid.AUTO_PILL_HEIGHT.dp)
+                    .clip(pillShape)
+                    .background(FolioColors.LiquidActiveWhite)
+                    .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(highlighted = true), pillShape)
+                    .clickable {
+                        onDismiss()
+                        runCatching {
+                            context.startActivity(
+                                Intent(context, ModShellSetupActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.native_toggle_setup_wireless),
+                    color = FolioColors.LiquidIconOnWhite,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(FolioLiquid.AUTO_PILL_HEIGHT.dp)
+                    .clip(pillShape)
+                    .background(FolioColors.LiquidGlassSurface)
+                    .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(), pillShape)
+                    .clickable {
+                        onDismiss()
+                        if (onOpenSettings != null) onOpenSettings(kind)
+                        else ModQuickToggle.openSystemSettings(context, kind)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.native_toggle_open_settings),
+                    color = FolioColors.LiquidActiveWhite,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.native_toggle_setup_hint),
+                color = FolioColors.SecondaryLabel,
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(pillShape)
+                    .clickable(onClick = onDismiss)
+                    .padding(vertical = FolioSpace.SMALL.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.native_toggle_not_now),
+                    color = FolioColors.SecondaryLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }
@@ -87,7 +309,7 @@ internal fun ModShellSetupContent(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(FolioSpace.LARGE.dp),
         verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
         Text(stringResource(R.string.mod_shell_title), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(stringResource(R.string.mod_shell_intro), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.mod_shell_intro), color = FolioColors.SecondaryLabel, style = MaterialTheme.typography.bodyMedium)
         val order = ModShell.Step.entries
         fun done(s: ModShell.Step) = order.indexOf(step) > order.indexOf(s)
         SetupStep(1, stringResource(R.string.mod_shell_step_dev), stringResource(R.string.mod_shell_step_dev_text), done(ModShell.Step.DEV_OPTIONS),
@@ -116,7 +338,7 @@ internal fun ModShellSetupContent(onDone: () -> Unit) {
         }
         SetupStep(4, stringResource(R.string.mod_shell_step_start), stringResource(R.string.mod_shell_step_start_text), ready,
             step == ModShell.Step.START, stringResource(R.string.mod_shell_start)) { Thread { ModShell.startHelper(context) }.start() }
-        message?.let { Text(it, color = Color.White.copy(alpha = .8f), style = MaterialTheme.typography.bodyMedium) }
+        message?.let { Text(it, color = FolioColors.LiquidActiveWhite, style = MaterialTheme.typography.bodyMedium) }
         val log by ModShell.log.collectAsStateWithLifecycle()
         // When starting fails: the Wireless debugging port by hand, and what happened, to copy into a bug report.
         if (step == ModShell.Step.START && !ready && log.isNotEmpty()) {
@@ -129,7 +351,7 @@ internal fun ModShellSetupContent(onDone: () -> Unit) {
                 Thread { ModShell.startHelper(context) }.start()
             }, Modifier.fillMaxWidth())
             Text(stringResource(R.string.mod_shell_details), color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(log.joinToString("\n"), color = Color.White.copy(alpha = .6f), style = MaterialTheme.typography.bodySmall,
+            Text(log.joinToString("\n"), color = FolioColors.SecondaryLabel, style = MaterialTheme.typography.bodySmall,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             FolioButton(stringResource(R.string.mod_shell_copy_details), {
                 context.getSystemService(android.content.ClipboardManager::class.java)
@@ -147,10 +369,24 @@ internal fun ModShellSetupContent(onDone: () -> Unit) {
 
 @Composable
 private fun SetupStep(number: Int, title: String, text: String, done: Boolean, current: Boolean, action: String, onAction: () -> Unit) {
-    Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(if (done) FolioColors.Green else if (current) Color.White.copy(alpha = .22f) else Color.White.copy(alpha = .08f)),
-            contentAlignment = Alignment.Center) {
-            if (done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+    val cardShape = RoundedCornerShape(FolioRadius.GROUP.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(if (current) FolioColors.LiquidGlassSurface else FolioColors.LiquidGlassSurfaceDark)
+            .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(highlighted = current), cardShape)
+            .padding(FolioSpace.MEDIUM.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            Modifier
+                .size(FolioLiquid.STEP_BADGE_SIZE.dp)
+                .clip(CircleShape)
+                .background(if (done) FolioColors.IosGreen else if (current) FolioColors.LiquidGlassSurface else FolioColors.LiquidGlassSurfaceDark),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(FolioLiquid.STEP_CHECK_ICON_SIZE.dp))
             else Text(number.toString(), color = Color.White, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
