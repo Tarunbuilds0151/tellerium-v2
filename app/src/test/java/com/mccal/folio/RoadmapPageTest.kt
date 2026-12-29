@@ -49,9 +49,9 @@ class RoadmapPageTest {
             """{"release":"0.0.1","items":[${item("Old thing", "done")}]}""")
         page()
         compose.onNodeWithText("NOW").assertIsDisplayed()
-        compose.onNodeWithText("FOLIO $release").assertIsDisplayed()
+        compose.onNodeWithText("GHEE LAUNCHER $release").assertIsDisplayed()
         compose.onNodeWithText("NEXT").assertIsDisplayed()
-        compose.onNodeWithText("FOLIO 99.0.0 · THEME").assertIsDisplayed()
+        compose.onNodeWithText("GHEE LAUNCHER 99.0.0 · THEME").assertIsDisplayed()
         compose.onNodeWithText("LATER").assertIsDisplayed()
         compose.onNodeWithText("In beta").assertIsDisplayed()
         compose.onNodeWithText("In progress").assertIsDisplayed()
@@ -83,9 +83,9 @@ class RoadmapPageTest {
         compose.onNodeWithText("Earlier releases").assertHasClickAction()
         compose.onNodeWithText("Old thing").assertDoesNotExist()
         compose.onNodeWithText("Earlier releases").performClick()
-        compose.onNodeWithText("Folio 0.0.1").performClick()
+        compose.onNodeWithText("Ghee Launcher 0.0.1").performClick()
         compose.onNodeWithText("Old thing").assertExists()
-        compose.onNodeWithText("Folio $release").performClick()
+        compose.onNodeWithText("Ghee Launcher $release").performClick()
         compose.onNodeWithText("Mine").assertExists()
     }
 

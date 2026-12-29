@@ -109,14 +109,14 @@ class MarketCompatTest {
     @Test fun `the Android line reads as words on the card`() {
         compose.setContent { CompatibilityCard(compatLines(listOf(CompatCheck.Android(33, 36, 37)))) }
         compose.onNodeWithText("Android 13 to 16").assertIsDisplayed()
-        compose.onNodeWithText("This phone has Android 17. No update to Folio can change that.").assertIsDisplayed()
+        compose.onNodeWithText("This phone has Android 17. No update to Ghee Launcher can change that.").assertIsDisplayed()
     }
 
     @Test fun `the card shows each line's title and its reason`() {
         val lines = compatLines(listOf(CompatCheck.Release(FolioVersion(0, 8, 0), have), CompatCheck.Screens(setOf(Screen.INNER), setOf(Screen.COVER, Screen.INNER))))
         compose.setContent { CompatibilityCard(lines) }
-        compose.onNodeWithText("Needs Folio 0.8.0").assertIsDisplayed()
-        compose.onNodeWithText("This phone has Folio 0.6.8. Update Folio, then it can be installed.").assertIsDisplayed()
+        compose.onNodeWithText("Needs Ghee Launcher 0.8.0").assertIsDisplayed()
+        compose.onNodeWithText("This phone has Ghee Launcher 0.6.8. Update Ghee Launcher, then it can be installed.").assertIsDisplayed()
         compose.onNodeWithText("Inner screen only").assertIsDisplayed()
     }
 
@@ -164,7 +164,7 @@ class MarketCompatTest {
         compose.setContent { MarketInstallSheet(cabinet(), InstallOrigin("From a source"), onGet = {}, onCancel = {},
             checks = listOf(CompatCheck.Release(FolioVersion(0, 8, 0), have))) }
         compose.onNodeWithTag("market-install-confirm").assertIsNotEnabled()
-        compose.onNodeWithText("Needs Folio 0.8.0").assertIsDisplayed()
+        compose.onNodeWithText("Needs Ghee Launcher 0.8.0").assertIsDisplayed()
     }
 
     @Test fun `the install sheet leaves Get on, with the limit said, when it works with a limit`() {

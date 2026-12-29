@@ -238,7 +238,7 @@ class MarketScreenRenderTest {
         val session = session()
         session.prefs.introductionSeen = false
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
-        compose.onNodeWithText("Welcome to the Folio Market").assertIsDisplayed()
+        compose.onNodeWithText("Welcome to the Ghee Launcher Market").assertIsDisplayed()
         compose.onNodeWithText("Skip").performClick()
         compose.onNodeWithText("Cabinet").assertIsDisplayed()
     }
@@ -310,7 +310,7 @@ class MarketScreenRenderTest {
         // Settings is the last tab; it offers the style choice and a way back to Folio's own settings.
         compose.onNodeWithText("Carousel").assertIsDisplayed()
         compose.onNodeWithText("Calm").assertIsDisplayed()
-        compose.onNodeWithText("Open Folio Settings").assertIsDisplayed()
+        compose.onNodeWithText("Open Ghee Launcher Settings").assertIsDisplayed()
     }
 
     @Test fun `Sources lists Folio's own and offers to add one`() {
@@ -393,7 +393,7 @@ class MarketScreenRenderTest {
         compose.setContent { MarketScreen(session, emptySet(), onClose = {}) }
         compose.onNodeWithTag("market-tab-packages").performClick()
         compose.onNodeWithText("Sunset Icons").assertExists()
-        compose.onNodeWithText("Needs Folio 9.0.0").assertExists()
+        compose.onNodeWithText("Needs Ghee Launcher 9.0.0").assertExists()
         compose.onNodeWithContentDescription("Get Sunset Icons").assertDoesNotExist()
         compose.onNodeWithText("Sunset Icons").performClick()
         compose.waitForIdle()
@@ -414,7 +414,7 @@ class MarketScreenRenderTest {
         // The page offers no Get at all, rather than one that opens a blank sheet.
         compose.onNodeWithContentDescription("Get Sunset Icons").assertDoesNotExist()
         // The row and the page both say why (the list sits beside the page at this width).
-        compose.onAllNodesWithText("Needs a newer Folio").assertCountEquals(2)
+        compose.onAllNodesWithText("Needs a newer Ghee Launcher").assertCountEquals(2)
     }
 
     @Test fun `a source is a place with its packages in it`() {
