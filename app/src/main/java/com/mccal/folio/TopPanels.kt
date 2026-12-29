@@ -422,7 +422,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                     color = Color.White.copy(alpha = 0.80f),
                     fontSize = FolioLiquid.NC_DATE_SP.sp,
                     fontWeight = FontWeight.Medium,
-                    lineHeight = FolioType.CHIPS.sp,
+                    lineHeight = FolioType.BODY.sp,
                 )
                 Text(
                     text = now.format(DateTimeFormatter.ofPattern(clock)),
