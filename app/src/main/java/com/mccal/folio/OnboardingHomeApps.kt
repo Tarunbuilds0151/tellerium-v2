@@ -94,7 +94,8 @@ internal fun HomeAppsPage(apps: List<AppEntry>, picked: Set<String>, onToggle: (
         // The live preview: Home's grid as it will be, icons as they are.
         val summary = if (chosen.isEmpty()) stringResource(R.string.home_apps_none)
             else pluralStringResource(R.plurals.home_apps_count, chosen.size, chosen.size) + " · " + pluralStringResource(R.plurals.home_rows_count, rows, rows)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(Color.White.copy(alpha = .08f))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.LIQUID_CARD.dp))
+            .liquidContainerGlass(RoundedCornerShape(FolioRadius.LIQUID_CARD.dp))
             .padding(FolioSpace.LARGE.dp).semantics(mergeDescendants = true) { contentDescription = summary }.testTag("home-apps-preview"),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (chosen.isNotEmpty()) Column(Modifier.widthIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {

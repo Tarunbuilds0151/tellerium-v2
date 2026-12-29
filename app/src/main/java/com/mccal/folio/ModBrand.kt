@@ -6,8 +6,8 @@ package com.mccal.folio
  * (app/build.gradle.kts, "Tellerium strings") and the support pages are hidden here.
  */
 internal object ModBrand {
-    const val NAME = "Tellerium"
-    const val FULL_NAME = "Tellerium Launcher"
+    const val NAME = "Ghee Launcher" // english-only
+    const val FULL_NAME = "Ghee Launcher" // english-only
     /** No donation, Ko-fi or supporter pages, rows, reminders or notifications. */
     const val HIDE_SUPPORT = true
     val supportPages = setOf(CustomizationPage.SUPPORT, CustomizationPage.SUPPORTER, CustomizationPage.SUPPORTERS)
