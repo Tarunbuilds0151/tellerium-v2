@@ -14,6 +14,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -204,11 +205,16 @@ internal fun PhotoWidgetCard(onEdit: () -> Unit) {
         }
     }
 
-    val shape = RoundedCornerShape(FolioRadius.PANEL.dp)
+    val shape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
     if (count == 0) {
         // Empty (or every grant lost, as after a restore on another phone): an Add photos card, never a blank one.
-        Column(Modifier.fillMaxSize().clip(shape).background(FolioGlass.module).clickable(onClick = pick).padding(14.dp),
-            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxSize().clip(shape)
+                .liquidContainerGlass(shape, cornerDp = FolioRadius.LIQUID_CARD.dp)
+                .clickable(onClick = pick).padding(FolioLiquid.WIDGET_CONCENTRIC_PAD_DP.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Icon(Icons.Rounded.AddPhotoAlternate, null, tint = Color.White, modifier = Modifier.size(28.dp))
             Text(stringResource(R.string.add_photos), color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 2)
         }
@@ -226,16 +232,23 @@ internal fun PhotoWidgetCard(onEdit: () -> Unit) {
     // Edit Widget turns the widget over to its options (WidgetFlip); Reduce Motion cross-fades instead.
     WidgetFlip(showOptions, Modifier.fillMaxSize(),
         back = { PhotoOptionsBack(state, onChange = ::update, onChangePhotos = { showOptions = false; pick() }, onDismiss = { showOptions = false }) }) {
-    Box(Modifier.fillMaxSize().clip(shape).background(FolioGlass.module).clickable { if (editing) onEdit() else showOptions = true }
-        .semantics(mergeDescendants = true) { contentDescription = description }) {
-        Crossfade(uri, animationSpec = if (reduce) snap() else tween(1200), label = "photoFade") { u ->
+    Box(
+        Modifier.fillMaxSize().clip(shape)
+            .liquidGlassShader(cornerDp = FolioRadius.LIQUID_CARD.dp)
+            .clickable { if (editing) onEdit() else showOptions = true }
+            .semantics(mergeDescendants = true) { contentDescription = description },
+    ) {
+        Crossfade(uri, animationSpec = if (reduce) snap() else tween(1200), label = "photoFade") { u -> // english-only
             val bitmap = produceState<Bitmap?>(null, u) { value = withContext(Dispatchers.IO) { decodePhoto(context, u) } }.value
-            if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (bitmap != null) {
+                val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+                Image(imageBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
         }
         // Dark scrim under the caption keeps white text above 4.5:1 on any photo.
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .72f))))
-            .padding(start = 14.dp, end = 14.dp, top = 28.dp, bottom = 12.dp)) {
+            .padding(start = FolioLiquid.WIDGET_CONCENTRIC_PAD_DP.dp, end = FolioLiquid.WIDGET_CONCENTRIC_PAD_DP.dp, top = 28.dp, bottom = 12.dp)) {
             if (caption != null) Text(caption, color = Color.White, fontSize = FolioType.FOOTNOTE.sp, maxLines = 1,
                 modifier = Modifier.align(Alignment.CenterStart).padding(end = 52.dp))
         }
@@ -247,6 +260,7 @@ internal fun PhotoWidgetCard(onEdit: () -> Unit) {
                 Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.White)
             }
         }
+        Box(Modifier.matchParentSize().border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(), shape))
     }
     }
 }

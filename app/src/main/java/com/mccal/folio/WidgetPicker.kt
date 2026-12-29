@@ -282,10 +282,10 @@ internal fun VisualWidgetPicker(
         matchesWidgetSearch(words, entry.appLabel, entry.providerLabel, entry.description, entry.provider.provider.packageName)
     } }
     val weatherLabel = stringResource(R.string.widget_weather)
-    val allBuiltins = listOf(Triple(WEATHER_WIDGET, weatherLabel, Icons.Rounded.WbSunny), Triple(CLOCK_WIDGET, clockLabel, Icons.Rounded.Schedule), Triple(DATE_WIDGET, dateLabel, Icons.Rounded.CalendarToday),
+    val allBuiltins = (listOf(Triple(WEATHER_WIDGET, weatherLabel, Icons.Rounded.WbSunny), Triple(CLOCK_WIDGET, clockLabel, Icons.Rounded.Schedule), Triple(DATE_WIDGET, dateLabel, Icons.Rounded.CalendarToday),
         Triple(UP_NEXT_WIDGET, upNextLabel, androidx.compose.material.icons.Icons.AutoMirrored.Rounded.EventNote), Triple(BIG_CLOCK_WIDGET, bigClockLabel, Icons.Rounded.LockClock), Triple(SUGGESTIONS_WIDGET, suggestionsLabel, androidx.compose.material.icons.Icons.Rounded.AutoAwesome),
         Triple(MUSIC_WIDGET, musicWidgetLabel, Icons.Rounded.MusicNote), Triple(PHOTO_WIDGET, photosLabel, Icons.Rounded.PhotoLibrary), Triple(SEARCH_WIDGET, searchLabel, Icons.Rounded.Search),
-        Triple(INFO_WIDGET, widgetPanelLabel, Icons.Rounded.Widgets))
+        Triple(INFO_WIDGET, widgetPanelLabel, Icons.Rounded.Widgets)) + iosExtraWidgetCatalogEntries(context))
         .filter { it.first != MUSIC_WIDGET || musicWidgetOpen }
         .filter { it.first != PHOTO_WIDGET || photoWidgetOpen }
         .filter { it.first != SEARCH_WIDGET || searchWidgetOpen }
@@ -402,7 +402,7 @@ internal fun VisualWidgetPicker(
                     val cappedFolio = selectedApp == null && FOLIO_WIDGETS !in expandedApps && builtins.size > columns
                     header("duo-widgets", folioLabel, if (cappedFolio) builtins.size else null)
                     items(if (cappedFolio) builtins.take(columns) else builtins, key = { "builtin-${it.first}" }) { (id, label, _) ->
-                        GalleryCard(label, stringResource(R.string.folio), stringResource(when (id) { BIG_CLOCK_WIDGET, MUSIC_WIDGET, SEARCH_WIDGET -> R.string.wide; PHOTO_WIDGET -> R.string.tall; else -> R.string.small }), Modifier.testTag("widget-builtin-$id")
+                        GalleryCard(label, stringResource(R.string.folio), stringResource(when (id) { BIG_CLOCK_WIDGET, MUSIC_WIDGET, SEARCH_WIDGET, IOS_WORLD_CLOCK_WIDGET, IOS_NOW_PLAYING_WIDGET -> R.string.wide; PHOTO_WIDGET -> R.string.tall; else -> R.string.small }), Modifier.testTag("widget-builtin-$id")
                             .clickable { focusManager.clearFocus(); keyboard?.hide(); chosen = "b:$id" }) {
                             // The widget itself, drawn live at the size it starts at: the Clock shows the time, Up Next the next event.
                             val start = builtinDefaultSpan(id)

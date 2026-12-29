@@ -184,6 +184,11 @@ internal object FolioColors {
     val LiquidSliderFill = Color(0xF2FFFFFF)
     val LiquidIconOnWhite = Color(0xFF111114)
     val LiquidIconOnGlass = Color(0xF2FFFFFF)
+    val IosNotesHeaderTop = Color(0xFFFED428)
+    val IosNotesHeaderBottom = Color(0xFFE5A800)
+    val IosActivityPink = Color(0xFFFA114F)
+    val IosRingTrack = Color(0x2EFFFFFF)
+    val IosClockFaceDark = Color(0xCC16181F)
 }
 
 /**
@@ -316,6 +321,10 @@ internal object FolioLiquid {
     const val WALLPAPER_LAUNCH_SCALE = 1.08f
     const val GRID_SETTLE_SCALE = 0.94f
     const val LOW_RAM_BYTES_THRESHOLD = 4_500_000_000L
+    const val WIDGET_CONCENTRIC_PAD_DP = 14
+    const val WIDGET_RING_STROKE_DP = 6
+    const val WIDGET_STEP_GOAL_DEFAULT = 8000
+    const val WIDGET_WIDE_BREAKPOINT_DP = 240
 
     fun specularRimBrush(highlighted: Boolean = false): androidx.compose.ui.graphics.Brush =
         androidx.compose.ui.graphics.Brush.linearGradient(

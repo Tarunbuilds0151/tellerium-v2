@@ -515,10 +515,14 @@ internal fun ClockEditBar(
     val tint = sample?.wallpaperTint()
     val dots = remember(sample) { sample?.colorDots() ?: emptyList() }
     val maxHeight = with(density) { (window.height * .5f).toDp() }
+    val barShape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
     Column(modifier.padding(horizontal = FolioSpace.MEDIUM.dp).fillMaxWidth()
         .graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 56.dp.toPx() * (if (enterFromTop) -1f else 1f) }
         .heightIn(max = maxHeight)
-        .clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(FolioColors.SecondaryBackground.copy(alpha = .985f))
+        .clip(barShape)
+        .liquidGlassShader(cornerDp = FolioRadius.LIQUID_CARD.dp)
+        .background(FolioColors.SecondaryBackground.copy(alpha = .94f), barShape)
+        .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(), barShape)
         .verticalScroll(rememberScrollState()).padding(FolioSpace.MEDIUM.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {
         BarLabel(stringResource(R.string.looks))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp), verticalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp)) {

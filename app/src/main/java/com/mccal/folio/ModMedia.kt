@@ -121,3 +121,12 @@ internal object ModMedia {
         }.isSuccess
     }
 }
+
+@androidx.compose.runtime.Composable
+internal fun rememberNowPlayingMedia(): Pair<IslandActivity.Media?, Boolean> {
+    val activity = androidx.lifecycle.compose.collectAsStateWithLifecycle(IslandListenerService.activity).value
+    val pending = androidx.lifecycle.compose.collectAsStateWithLifecycle(ModMedia.pending).value
+    val media = activity as? IslandActivity.Media
+    val playing = media != null && ModMedia.shownPlaying(media, pending)
+    return media to playing
+}

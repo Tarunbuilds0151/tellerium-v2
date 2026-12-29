@@ -140,7 +140,7 @@ fun builtinWidgetConstraints(id: Int): WidgetSpanConstraints? = when (id) {
     SEARCH_WIDGET -> WidgetSpanConstraints(
         preferred = WidgetSpan(GRID_COLUMNS, 1), minimum = WidgetSpan(3, 1), maximum = WidgetSpan(GRID_COLUMNS, 2),
         canResizeHorizontally = true, canResizeVertically = true)
-    else -> null
+    else -> iosExtraWidgetConstraints(id)
 }
 
 /** The size a built-in widget starts at: its own preferred size, or the Clock's and Date's 2 × 2 (the Big Clock is as wide as the page). */

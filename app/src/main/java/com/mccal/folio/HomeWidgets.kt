@@ -117,9 +117,13 @@ internal fun Modifier.widgetTap(onClick: () -> Unit): Modifier {
 @Composable
 internal fun GlassCard(modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val look = LocalGlassLook.current
-    Surface(modifier.fillMaxSize().clip(RoundedCornerShape(FolioRadius.PANEL.dp)).widgetTap(onClick),
-        color = Glass.copy(alpha = look.widget), shape = RoundedCornerShape(FolioRadius.PANEL.dp),
-        border = if (look.outline > 0f) androidx.compose.foundation.BorderStroke(1.dp, look.outlineColor) else null) {
+    val cardShape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
+    Surface(
+        modifier.fillMaxSize().clip(cardShape).liquidGlassShader(cornerDp = FolioRadius.LIQUID_CARD.dp).widgetTap(onClick),
+        color = Glass.copy(alpha = look.widget),
+        shape = cardShape,
+        border = if (look.outline > 0f) androidx.compose.foundation.BorderStroke(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush()) else null,
+    ) {
         // Like iOS widgets, the whole card scales with its size, so a narrower column (the Today View beside
         // Home in portrait) shrinks the text instead of clipping it.
         BoxWithConstraints {
@@ -127,7 +131,7 @@ internal fun GlassCard(modifier: Modifier = Modifier, onClick: () -> Unit, conte
             val density = LocalDensity.current
             // A11Y-13: a card never grows, so its text follows the system font scale only to 130% (at 200% "LOCAL TIME" wrapped and the day line was squeezed away).
             CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE))) {
-                Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.SpaceBetween, content = content)
+                Column(Modifier.fillMaxSize().padding(FolioLiquid.WIDGET_CONCENTRIC_PAD_DP.dp), verticalArrangement = Arrangement.SpaceBetween, content = content)
             }
         }
     }
@@ -171,7 +175,7 @@ internal fun WeatherCard(onClick: () -> Unit) {
         java.time.ZoneId.systemDefault().id.substringAfterLast('/').replace('_', ' ').ifBlank { defaultCity }
     }
     val look = LocalGlassLook.current
-    val shape = RoundedCornerShape(FolioRadius.PANEL.dp)
+    val shape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
     val skyGradient = Brush.verticalGradient(
         listOf(FolioColors.WeatherBlueTop.copy(alpha = .95f), FolioColors.WeatherBlueMid.copy(alpha = .95f), FolioColors.WeatherBlueBottom.copy(alpha = .97f))
     )
@@ -179,8 +183,9 @@ internal fun WeatherCard(onClick: () -> Unit) {
         Modifier
             .fillMaxSize()
             .clip(shape)
+            .liquidGlassShader(cornerDp = FolioRadius.LIQUID_CARD.dp)
             .background(skyGradient)
-            .border(1.dp, Color.White.copy(alpha = maxOf(.28f, look.outline)), shape)
+            .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(), shape)
             .glossyGlass(shape, .48f)
             .widgetTap(onClick),
     ) {
@@ -188,7 +193,7 @@ internal fun WeatherCard(onClick: () -> Unit) {
             val scale = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * scale, minOf(density.fontScale, GLANCE_MAX_FONT_SCALE))) {
-                Column(Modifier.fillMaxSize().padding(FolioSpace.LARGE.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.fillMaxSize().padding(FolioLiquid.WIDGET_CONCENTRIC_PAD_DP.dp), verticalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -251,12 +256,12 @@ internal fun DateCard(onClick: () -> Unit) {
     val next by androidx.compose.runtime.produceState<UpNextEvent?>(null, date.dayOfMonth, date.hour) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UpNext.events(context, withinMs = 24 * 3_600_000L, limit = 1).firstOrNull() }
     }
-    val shape = RoundedCornerShape(FolioRadius.PANEL.dp)
+    val shape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
     Surface(
-        modifier = Modifier.fillMaxSize().clip(shape).widgetTap(onClick),
+        modifier = Modifier.fillMaxSize().clip(shape).liquidGlassShader(cornerDp = FolioRadius.LIQUID_CARD.dp).widgetTap(onClick),
         color = FolioColors.LiquidLightCard.copy(alpha = .98f),
         shape = shape,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .85f)),
+        border = androidx.compose.foundation.BorderStroke(FolioLiquid.RIM_WIDTH.dp, FolioColors.LiquidGlassRimHighlight),
     ) {
         BoxWithConstraints {
             val scale = (minOf(maxWidth, maxHeight) / 150.dp).coerceIn(.6f, 1f)
@@ -365,18 +370,19 @@ internal fun WidgetSlot(id: Int, slot: Int, controller: WidgetController, modifi
     }
 }
 
-internal fun widgetLabel(context: android.content.Context, id: Int, controller: WidgetController, swapped: Map<String, AppEntry> = emptyMap()) = when (id) {
-    WEATHER_WIDGET -> context.getString(R.string.widget_weather)
-    CLOCK_WIDGET -> context.getString(R.string.clock)
-    DATE_WIDGET -> context.getString(R.string.date)
-    UP_NEXT_WIDGET -> context.getString(R.string.up_next)
-    SUGGESTIONS_WIDGET -> context.getString(R.string.suggestions)
-    BIG_CLOCK_WIDGET -> context.getString(R.string.big_clock)
-    MUSIC_WIDGET -> context.getString(R.string.music)
-    PHOTO_WIDGET -> context.getString(R.string.photos_widget)
-    SEARCH_WIDGET -> context.getString(R.string.search)
-    INFO_WIDGET -> context.getString(R.string.widget_panel)
-    EMPTY_WIDGET -> context.getString(R.string.add_widget)
+internal fun widgetLabel(context: android.content.Context, id: Int, controller: WidgetController, swapped: Map<String, AppEntry> = emptyMap()) = when {
+    id == WEATHER_WIDGET -> context.getString(R.string.widget_weather)
+    id == CLOCK_WIDGET -> context.getString(R.string.clock)
+    id == DATE_WIDGET -> context.getString(R.string.date)
+    id == UP_NEXT_WIDGET -> context.getString(R.string.up_next)
+    id == SUGGESTIONS_WIDGET -> context.getString(R.string.suggestions)
+    id == BIG_CLOCK_WIDGET -> context.getString(R.string.big_clock)
+    id == MUSIC_WIDGET -> context.getString(R.string.music)
+    id == PHOTO_WIDGET -> context.getString(R.string.photos_widget)
+    id == SEARCH_WIDGET -> context.getString(R.string.search)
+    id == INFO_WIDGET -> context.getString(R.string.widget_panel)
+    id == EMPTY_WIDGET -> context.getString(R.string.add_widget)
+    isIosExtraWidget(id) -> iosExtraWidgetLabel(context, id)
     else -> controller.manager.getAppWidgetInfo(id)?.provider?.packageName?.let { swapped[it]?.label } ?: controller.label(id)
 }
 
@@ -421,8 +427,9 @@ internal fun MovableWidget(id: Int, slot: Int, controller: WidgetController, dra
  */
 internal fun builtinWidgetApp(id: Int): Intent? = when (id) {
     WEATHER_WIDGET -> Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_WEATHER")
-    CLOCK_WIDGET, BIG_CLOCK_WIDGET -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
+    CLOCK_WIDGET, BIG_CLOCK_WIDGET, IOS_ANALOG_CLOCK_WIDGET, IOS_WORLD_CLOCK_WIDGET -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
     DATE_WIDGET, UP_NEXT_WIDGET -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)
+    IOS_NOW_PLAYING_WIDGET -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
     else -> null
 }
 
@@ -445,24 +452,25 @@ internal fun BuiltinWidgetCard(id: Int, slot: Int, opensApp: Boolean = false, on
             runCatching { context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         if (!opened) onAdd()
     }}
-    when (id) {
-        WEATHER_WIDGET -> WeatherCard(onTap)
-        CLOCK_WIDGET -> ClockCard(onTap)
-        DATE_WIDGET -> DateCard(onTap)
-        UP_NEXT_WIDGET -> UpNextCard(onTap)
-        SUGGESTIONS_WIDGET -> SuggestionsCard(onAdd)
-        BIG_CLOCK_WIDGET -> BigClockCard(onTap, slot, home = opensApp)
-        MUSIC_WIDGET -> MusicWidgetCard(onTap)
-        PHOTO_WIDGET -> PhotoWidgetCard(onAdd)
-        SEARCH_WIDGET -> SearchWidgetCard(onOpen = {
+    when {
+        id == WEATHER_WIDGET -> WeatherCard(onTap)
+        id == CLOCK_WIDGET -> ClockCard(onTap)
+        id == DATE_WIDGET -> DateCard(onTap)
+        id == UP_NEXT_WIDGET -> UpNextCard(onTap)
+        id == SUGGESTIONS_WIDGET -> SuggestionsCard(onAdd)
+        id == BIG_CLOCK_WIDGET -> BigClockCard(onTap, slot, home = opensApp)
+        id == MUSIC_WIDGET -> MusicWidgetCard(onTap)
+        id == PHOTO_WIDGET -> PhotoWidgetCard(onAdd)
+        id == SEARCH_WIDGET -> SearchWidgetCard(onOpen = {
             val activity = context.findMainActivity()
             if (opensApp && !edit.active && activity != null) activity.openSpotlight() else onAdd()
         })
-        INFO_WIDGET -> if (slot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
+        id == INFO_WIDGET -> if (slot % 3 == 2) ExpandedCard(onAdd) else GlassCard(onClick = onAdd) {
             Icon(Icons.Rounded.Widgets, null, tint = Color.White, modifier = Modifier.size(28.dp))
             Text(stringResource(R.string.your_widgets), color = Color.White, fontSize = FolioType.SUBHEAD.sp, maxLines = 1)
             Text(stringResource(R.string.tap_to_choose), color = Color.White.copy(alpha = .8f), fontSize = FolioType.GROUP_LABEL.sp)
         }
+        isIosExtraWidget(id) -> IosExtraWidgetCard(id, opensApp = opensApp, onTap = onTap, onAdd = onAdd)
         else -> Surface(Modifier.fillMaxSize().clickable(onClick = onAdd), color = Glass.copy(alpha = .18f),
             shape = RoundedCornerShape(FolioRadius.PANEL.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .25f))) {
             // A widget slot can be as short as 88 dp; a 48 dp button each for Choose again and Remove, a label and the icon need
@@ -602,12 +610,13 @@ internal fun ExpandedWidgetPreview(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = when (placement.id) {
-                        WEATHER_WIDGET -> stringResource(R.string.widget_weather)
-                        CLOCK_WIDGET, BIG_CLOCK_WIDGET -> stringResource(R.string.clock)
-                        DATE_WIDGET -> stringResource(R.string.date)
-                        UP_NEXT_WIDGET -> stringResource(R.string.up_next)
-                        INFO_WIDGET -> stringResource(R.string.widget_panel)
+                    text = when {
+                        placement.id == WEATHER_WIDGET -> stringResource(R.string.widget_weather)
+                        placement.id == CLOCK_WIDGET || placement.id == BIG_CLOCK_WIDGET -> stringResource(R.string.clock)
+                        placement.id == DATE_WIDGET -> stringResource(R.string.date)
+                        placement.id == UP_NEXT_WIDGET -> stringResource(R.string.up_next)
+                        placement.id == INFO_WIDGET -> stringResource(R.string.widget_panel)
+                        isIosExtraWidget(placement.id) -> iosExtraWidgetLabel(context, placement.id)
                         else -> stringResource(R.string.widget)
                     },
                     color = Color.White,

@@ -250,3 +250,61 @@ internal fun rememberLowRateLoop(periodMs: Int, fps: Int = ModBattery.DECOR_FPS,
     }
     return phase
 }
+
+@Immutable
+internal data class AudioBatteryReading(
+    val connected: Boolean = false,
+    val name: String? = null,
+    val percent: Int? = null,
+)
+
+@Composable
+internal fun rememberAudioBatteryState(): AudioBatteryReading {
+    val context = LocalContext.current
+    var btName by remember { mutableStateOf<String?>(null) }
+    var btLevel by remember { mutableStateOf<Int?>(null) }
+    var connected by remember { mutableStateOf(false) }
+
+    DisposableEffect(context) {
+        val app = context.applicationContext
+        fun refreshHeadset() {
+            val found = AirPodsRoot.connectedHeadset(app)
+            connected = found != null
+            if (found != null) btName = found else if (btLevel == null) btName = null
+        }
+        refreshHeadset()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                when (intent.action) {
+                    "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> { // english-only
+                        val lvl = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1) // english-only
+                        if (lvl in 0..100) btLevel = lvl
+                    }
+                    android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                        btLevel = null
+                        refreshHeadset()
+                    }
+                    android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED,
+                    android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY -> refreshHeadset()
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED") // english-only
+            addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        }
+        runCatching { app.registerReceiver(receiver, filter) }
+        onDispose { runCatching { app.unregisterReceiver(receiver) } }
+    }
+
+    val airPodsState = androidx.lifecycle.compose.collectAsStateWithLifecycle(AirPodsRoot.state).value.last
+    val done = airPodsState as? AirPodsRead.Done
+    val airPodsPercent = done?.reading?.let { it.overall ?: it.left ?: it.right }
+    return AudioBatteryReading(
+        connected = connected || done != null,
+        name = done?.forName ?: btName,
+        percent = airPodsPercent ?: btLevel,
+    )
+}
