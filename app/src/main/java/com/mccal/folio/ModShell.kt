@@ -540,32 +540,10 @@ object ModShellServer {
         return runCatching { Runtime.getRuntime().exec(arrayOf("sh", "-c", script)).waitFor() == 0 }.getOrDefault(false)
     }
 
-    private fun isHotspotActive(): Boolean {
-        val binderState = runCatching {
-            val smClass = Class.forName("android.os.ServiceManager") // english-only
-            val wifiBinder = smClass.getMethod("getService", String::class.java).invoke(null, "wifi") as? android.os.IBinder // english-only
-                ?: return@runCatching null
-            val stubClass = Class.forName("android.net.wifi.IWifiManager\$Stub") // english-only
-            val code = stubClass.getDeclaredField("TRANSACTION_getWifiApEnabledState").apply { isAccessible = true }.getInt(null) // english-only
-            val data = android.os.Parcel.obtain()
-            val reply = android.os.Parcel.obtain()
-            try {
-                data.writeInterfaceToken("android.net.wifi.IWifiManager") // english-only
-                wifiBinder.transact(code, data, reply, 0)
-                reply.readException()
-                val state = reply.readInt()
-                state == 13 || state == 12
-            } finally {
-                data.recycle()
-                reply.recycle()
-            }
-        }.getOrNull()
-        if (binderState != null) return binderState
-        return runCatching {
-            val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", "dumpsys wifi | grep -qiE 'SoftApManager.*STARTED|curState=Started|mWifiApState=13'")) // english-only
-            proc.waitFor() == 0
-        }.getOrDefault(false)
-    }
+    private fun isHotspotActive(): Boolean = runCatching {
+        val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", "dumpsys wifi | grep -qiE 'SoftApManager.*STARTED|curState=Started|mWifiApState=13' || dumpsys tethering | grep -qiE 'TETHER_STATE_STARTED|ap[0-9]|wlan[0-9].*tethered'")) // english-only
+        proc.waitFor() == 0
+    }.getOrDefault(false)
 
     private fun setHotspotEnabled(enable: Boolean): Boolean {
         val binderOk = runCatching {
