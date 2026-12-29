@@ -21,36 +21,8 @@ internal class PullStrip(private val service: AccessibilityService, private val 
     private val density get() = service.resources.displayMetrics.density
 
     fun add() {
-        if (view != null) return
-        val slop = ViewConfiguration.get(service).scaledTouchSlop.toFloat()
-        val strip = object : View(service) {
-            private var downX = 0f
-            private var downY = 0f
-            private var fired = false
-            override fun onTouchEvent(event: MotionEvent): Boolean {
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; fired = false }
-                    // Fired on the way down, not on release: the system cancels a touch that goes about 25 dp, so a later trigger never fires.
-                    // A quick swipe can jump from the edge to past that point between two events, so the first thing the strip sees
-                    // after the touch down is the cancel (or the lift) already far down: that counts as the pull too.
-                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> if (!fired && isPullDown(event.x - downX, event.y - downY, slop)) {
-                        fired = true
-                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onPull(pullPanel(downX, width.toFloat()))
-                    }
-                }
-                return true
-            }
-        }.apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        val statusBar = runCatching { wm.currentWindowMetrics.windowInsets.getInsets(android.view.WindowInsets.Type.statusBars()).top }.getOrDefault(0)
-        val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, pullStripHeight(statusBar, density),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.START
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-        if (runCatching { wm.addView(strip, params) }.isSuccess) view = strip
+        // Custom CC/NC overlay strip is disabled so the native Android/HyperOS status bar handles pulls directly.
+        remove()
     }
 
     fun remove() {

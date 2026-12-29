@@ -101,8 +101,41 @@ import java.time.format.DateTimeFormatter
 
 
 /**
- * Folio's Notification Center (top-left pull) and Control Center (top-right pull). [progress] is the
- * shared overlay animation (0 closed … 1 open); the launcher behind blurs with the same value.
+ * Opens the phone's native Android / HyperOS Notification Shade or Quick Settings panel via
+ * StatusBarManager reflection, falling back cleanly to [onFallback] if reflection is restricted.
+ */
+@android.annotation.SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi") // english-only
+internal fun openNativeSystemShade(
+    context: Context,
+    panel: ShadePanel,
+    onFallback: (ShadePanel) -> Unit = {},
+): Boolean {
+    val opened = runCatching {
+        val service = context.getSystemService("statusbar") ?: return@runCatching false // english-only
+        val managerClass = Class.forName("android.app.StatusBarManager") // english-only
+        if (panel == ShadePanel.QUICK_SETTINGS) {
+            val zeroArg = runCatching { managerClass.getMethod("expandSettingsPanel") }.getOrNull() // english-only
+            if (zeroArg != null) {
+                zeroArg.invoke(service)
+                return@runCatching true
+            }
+            val oneArg = runCatching { managerClass.getMethod("expandSettingsPanel", String::class.java) }.getOrNull() // english-only
+            if (oneArg != null) {
+                oneArg.invoke(service, null)
+                return@runCatching true
+            }
+        }
+        managerClass.getMethod("expandNotificationsPanel").invoke(service) // english-only
+        true
+    }.getOrDefault(false)
+    if (!opened) onFallback(panel)
+    return opened
+}
+
+/**
+ * Routes top pull-down gestures cleanly to the native Android / HyperOS Notification Shade (top-left)
+ * and Quick Settings panel (top-right). Custom Control Center and Notification Center UIs, observers,
+ * and backdrop blur layers are disabled to free RAM and maintain 120Hz fluidity.
  */
 @Composable
 internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: DeviceStatus, onClose: () -> Unit,
@@ -113,266 +146,14 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
     ccOptions: CcOptions = CcOptions(),
     focusModes: List<FocusMode> = emptyList(), activeFocus: String? = null, onFocus: (String?) -> Unit = {},
     onSwitchPanel: ((ShadePanel) -> Unit)? = null) {
+    val context = LocalContext.current
     val open = panel == ShadePanel.NOTIFICATIONS || panel == ShadePanel.QUICK_SETTINGS
-    // Tellerium: whether this Control Center was opened by a tap on the status pill (it then grows out of the pill).
-    val ccFromPill = androidx.compose.runtime.remember(open) { if (open) ModCcOrigin.recent() else ModCcOrigin.lastFromPill }
-    // Each way out notes its reason in the bug-report trail first, so a panel that closes by itself says why.
-    val closeBy: (PanelClose) -> Unit = { why -> Diagnostics.panelClosed(panel, why); onClose() }
-    OverlayBackHandler(open) { closeBy(PanelClose.BACK) }
-    val pageBack = remember { CcPageBack() }
-    // The swipe up that closes a panel pulls it with the finger; a panel opened again starts from rest.
-    val pull = remember { PanelPull() }
-    LaunchedEffect(open) { if (open) pull.reset() }
-    val pullGesture = rememberPanelPull(pull, pageBack) { closeBy(PanelClose.SWIPE_UP) }
-    var shown by remember { mutableStateOf<ShadePanel?>(null) }
-    if (open) shown = panel
-    val current = shown ?: return
-    if (!open && progress() <= 0.001f) { shown = null; return }
-    val lift = with(LocalDensity.current) { 28.dp.toPx() }
-    val config = LocalConfiguration.current
-    val wide = config.fitsRegularHomeLayout()
-    // The preview pane (0.7.0 gate): Full screen on a window 700 dp wide or more puts the open notification beside the list.
-    val previewPane = rememberGateOpen(FeatureGate.NC_PREVIEW_PANE)
-    val hingedOrOverApps = LocalHinge.current?.active == true || LocalShadeOverApps.current
-    fun shapeOf(target: ShadePanel) = shadeShape(ncLayout, wide, config.screenWidthDp > config.screenHeightDp, config.screenWidthDp, hingedOrOverApps, target, showClock, previewPane)
-    val initialPagerPage = if (current == ShadePanel.QUICK_SETTINGS) 1 else 0
-    val hPager = androidx.compose.foundation.pager.rememberPagerState(initialPage = initialPagerPage) { 2 }
-    val pagerReduceMotion = LocalReduceMotion.current
-    val baseShape = shapeOf(current)
-    val pagePanel = if (hPager.currentPage == 0) ShadePanel.NOTIFICATIONS else ShadePanel.QUICK_SETTINGS
-    val shape = if (baseShape == ShadeShape.BOTH) ShadeShape.BOTH else shapeOf(pagePanel)
-    if (shape != ShadeShape.BOTH) {
-        val targetPage = if (panel == ShadePanel.QUICK_SETTINGS) 1 else 0
-        var wasOpen by remember { mutableStateOf(open) }
-        LaunchedEffect(open, panel) {
-            if (open) {
-                val justOpened = !wasOpen
-                if (hPager.currentPage != targetPage && !hPager.isScrollInProgress) {
-                    if (justOpened || pagerReduceMotion) hPager.scrollToPage(targetPage)
-                    else hPager.animateScrollToPage(targetPage, animationSpec = FolioMotion.spring(FolioMotion.Quick))
-                }
-            }
-            wasOpen = open
-        }
-        var pagerSettled by remember { mutableStateOf(false) }
-        LaunchedEffect(hPager.settledPage) {
-            if (!pagerSettled) {
-                pagerSettled = true
-                return@LaunchedEffect
-            }
-            if (open) {
-                val settledPanel = if (hPager.settledPage == 0) ShadePanel.NOTIFICATIONS else ShadePanel.QUICK_SETTINGS
-                if (panel != settledPanel) onSwitchPanel?.invoke(settledPanel)
-            }
-        }
-    }
-    var setupKind by remember { mutableStateOf<NativeToggleKind?>(null) }
-    var overAppHoldOverlay by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    LaunchedEffect(open) {
-        if (!open) {
-            setupKind = null
-            overAppHoldOverlay = null
-        }
-    }
-    // A card or two cards leave Home visible, so the dim is lighter than for a panel that fills the screen.
-    val dim = if (shape == ShadeShape.CARD || shape == ShadeShape.BOTH) .6f else 1f
-    val rootContext = LocalContext.current
-    // A card is as tall as its list, at most two thirds of the window; a panel that fills the window has no ceiling but the room it has.
-    val cardListMax = (config.screenHeightDp * .62f).dp
-
-    // Clear glass is as light as the backdrop allows: how bright the backdrop picture is sets the dim and the tiles (the tone eases between values).
-    val backdrop = LocalShadeBackdropImage.current
-    val targetTone = androidx.compose.runtime.remember(backdrop, ccLook, dim) {
-        val base = if ((ccLook == CcLook.CLEAR || ccLook == CcLook.LIQUID) && backdrop != null) {
-            ccClearTone(ccBrightness(IntArray(backdrop.width * backdrop.height).also { backdrop.readPixels(it) }), dimScale = dim)
-        } else CC_DEFAULT_TONE
-        if (ccLook == CcLook.LIQUID) base.copy(dim = maxOf(base.dim, .52f)) else base
-    }
-    val toneSpec = androidx.compose.animation.core.tween<Float>(220)
-    val dimNow by androidx.compose.animation.core.animateFloatAsState(targetTone.dim, toneSpec, label = "panel dim")
-    val blackNow by androidx.compose.animation.core.animateFloatAsState(targetTone.tileBlack, toneSpec, label = "tile black")
-    val whiteNow by androidx.compose.animation.core.animateFloatAsState(targetTone.tileWhite, toneSpec, label = "tile white")
-    val tone = androidx.compose.runtime.remember(dimNow, blackNow, whiteNow) { CcGlassTone(dimNow, blackNow, whiteNow) }
-
-    // Scrim: tap or swipe up anywhere to close.
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress() * dim * PanelPull.fade(pull.offset, size.height) }
-        .then(if (LocalShadeBackdropImage.current != null || LocalShadeBackdropPending.current || (LocalShadeOverApps.current && !LocalShadeBackdropBlur.current)) Modifier else Modifier.background(FolioGlass.scrim))
-        .then(if (open) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = { closeBy(PanelClose.TAP_OUTSIDE) })
-            .then(pullGesture) else Modifier)
-        .testTag("top-panel-scrim")) {
-        // Where the backdrop is a picture (over an app that cannot blur its window, or Home behind a panel): the picture, blurred once, fades in
-        // under a dim. Over an app with no picture yet or none possible, Folio's frosted glass stands in.
-        val picture = LocalShadeBackdropImage.current
-        val fadeIn by androidx.compose.animation.core.animateFloatAsState(if (picture != null) .94f else 0f, androidx.compose.animation.core.tween(160), label = "backdrop picture")
-        // The picture is taken after the panel has begun to open: until it exists the frosted glass holds the place, so the tiles never sit on sharp Home.
-        val standIn = shadeStandInAlpha(LocalShadeBackdropPending.current, picture != null, fadeIn)
-        if (standIn > 0f) FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = standIn })
-        if (picture != null) {
-            androidx.compose.foundation.Image(picture, null, Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn },
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = tone.dim)))
-        } else if (LocalShadeOverApps.current && !LocalShadeBackdropBlur.current) {
-            FrostedBackdrop(LocalWallpaperTone.current, Modifier.fillMaxSize().graphicsLayer { alpha = .86f })
-        }
-    }
-
-    val split = shape == ShadeShape.SPLIT_CLOCK
-    // The preview pane: the list on the left and the open notification beside it, filling the window's height like the split does.
-    val detail = shape == ShadeShape.LIST_DETAIL
-    val activePanel = if (shape == ShadeShape.BOTH) current else pagePanel
-    // Half folded, Control Center moves off the hinge like iPhone Duo's controls; Notification Center is a
-    // scrolling list, which adapts by scrolling instead.
-    val hinge = LocalHinge.current?.takeIf { it.active && activePanel == ShadePanel.QUICK_SETTINGS }
-    CompositionLocalProvider(LocalWindowHinge provides LocalHinge.current, LocalHinge provides hinge, LocalCcLook provides ccLook, LocalCcTone provides tone, LocalPanelPull provides pull) {
-    FoldAvoidingBox(
-        modifier = if (shape == ShadeShape.BOTH) Modifier.windowInsetsPadding(WindowInsets.folioSafeTop).navigationBarsPadding().padding(horizontal = FolioLiquid.CC_HORIZONTAL_PADDING.dp, vertical = FolioLiquid.NC_CLOCK_TOP.dp) else Modifier.fillMaxSize(),
-        contentAlignment = if (shape == ShadeShape.BOTH) Alignment.TopCenter else Alignment.TopStart,
-    ) {
-        val slideReduce = LocalReduceMotion.current
-        val slideRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-        val slideSign = (if (ccCentered) 0f else if (ccLeft) -1f else 1f) * (if (slideRtl) -1f else 1f)
-        fun panelModifier(which: ShadePanel): Modifier {
-            val whichShape = if (shape == ShadeShape.BOTH) ShadeShape.BOTH else shapeOf(which)
-            val whichSplit = whichShape == ShadeShape.SPLIT_CLOCK
-            val whichDetail = whichShape == ShadeShape.LIST_DETAIL
-            val whichTall = whichSplit || whichDetail
-            val slideCompact = ccOptions.compact && wide && whichShape == ShadeShape.SINGLE_TOP && !slideReduce && slideSign != 0f
-            return (if (whichSplit) Modifier.fillMaxWidth(.6f) else Modifier).widthIn(max = when {
-                whichSplit -> 540.dp
-                whichDetail && which == ShadePanel.NOTIFICATIONS -> LIST_DETAIL_MAX_DP.dp
-                whichShape == ShadeShape.CARD && which == ShadePanel.NOTIFICATIONS -> 420.dp
-                whichShape == ShadeShape.BOTH -> 440.dp
-                which == ShadePanel.QUICK_SETTINGS && whichShape == ShadeShape.SINGLE_TOP -> if (ccOptions.compact && wide) CC_COMPACT_WIDTH_DP.dp else Dp.Infinity
-                wide -> 460.dp
-                else -> 560.dp
-            })
-            .then(if ((which == ShadePanel.NOTIFICATIONS && whichShape != ShadeShape.BOTH) || (which == ShadePanel.QUICK_SETTINGS && whichShape == ShadeShape.SINGLE_TOP && !(ccOptions.compact && wide))) Modifier.fillMaxWidth() else Modifier)
-            .then(if (whichTall) Modifier.fillMaxHeight() else Modifier)
-            // Taps on gaps inside the panel must not fall through to the scrim and close it. Control Center's own margins (beside and around the grid) are
-            // the exception: a tap there closes it, as a tap outside does; the grid takes its own taps (see ControlCenter).
-            .pointerInput(which) { detectTapGestures(onTap = if (which == ShadePanel.QUICK_SETTINGS) ({ _: androidx.compose.ui.geometry.Offset -> closeBy(PanelClose.TAP_OUTSIDE) }) else null) }
-            .then(if (open) pullGesture else Modifier)
-            .then(if (which == ShadePanel.QUICK_SETTINGS) Modifier.onGloballyPositioned { ModCcOrigin.panel = it.boundsInWindow() } else Modifier)
-            .graphicsLayer {
-                val p = progress()
-                val pulled = pull.offset
-                if (which == ShadePanel.NOTIFICATIONS) {
-                    alpha = (OverlayBack.unpreviewed(p) * 1.6f).coerceAtMost(1f) * PanelPull.fade(pulled, size.height)
-                    translationY = -lift * 3f * (1f - p) + pulled
-                } else {
-                    alpha = OverlayBack.unpreviewed(p) * PanelPull.fade(pulled, size.height)
-                    if (slideCompact) {
-                        translationX = slideSign * (size.width + 48.dp.toPx()) * (1f - p)
-                        translationY = pulled
-                    } else {
-                        val pill = ModCcOrigin.pill; val box = ModCcOrigin.panel
-                        if (ccFromPill && pill != null && box != null && box.width > 0f && box.height > 0f) {
-                            val start = (pill.width / box.width).coerceIn(.18f, .6f)
-                            val sc = start + (1f - start) * p
-                            scaleX = sc; scaleY = sc
-                            transformOrigin = TransformOrigin((pill.center.x - box.left) / box.width, (pill.center.y - box.top) / box.height)
-                            translationY = pulled
-                            alpha = (OverlayBack.unpreviewed(p) * 1.5f).coerceIn(0f, 1f) * PanelPull.fade(pulled, size.height)
-                        } else {
-                            translationY = -lift * (1f - p) + pulled
-                            scaleX = .92f + .08f * p; scaleY = scaleX
-                            transformOrigin = TransformOrigin(1f, 0f)
-                        }
-                    }
-                }
-            }
-        }
-        val splitNotifications = shapeOf(ShadePanel.NOTIFICATIONS) == ShadeShape.SPLIT_CLOCK
-        if (splitNotifications && shape != ShadeShape.BOTH) {
-            val clockLift = lift
-            SplitClock(Modifier.align(Alignment.CenterStart).fillMaxWidth(.4f).padding(start = FolioLiquid.CC_HORIZONTAL_PADDING.dp).graphicsLayer {
-                val p = progress()
-                val pageReveal = 1f - (hPager.currentPage + hPager.currentPageOffsetFraction).coerceIn(0f, 1f)
-                alpha = OverlayBack.unpreviewed(p) * PanelPull.fade(pull.offset, size.height) * pageReveal
-                translationY = -clockLift * (1f - p) + pull.offset
-            })
-        }
-        if (shape == ShadeShape.BOTH) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp, Alignment.CenterHorizontally)) {
-            // Either pull opens both: Notification Center on the left and Control Center on the right, each with its own close button.
-            NotificationCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.NOTIFICATIONS)), false, grouped, sections, listMax = cardListMax, onClose = { closeBy(PanelClose.FROM_PANEL) }, onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) }) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
-            ControlCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.QUICK_SETTINGS)), status, ccControls, onCcControls, ccSize, ccOptions, wide, onClose, focusModes, activeFocus, onFocus, panelOpen = open, pageBack = pageBack, ccLayout = ccLayout, onCcLayout = onCcLayout,
-                onNeedsSetup = { setupKind = it }, onOverAppHoldOverlay = { overAppHoldOverlay = it }) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
-        }
-        else {
-            var ccEditing by remember { mutableStateOf(false) }
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = hPager,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !ccEditing,
-                verticalAlignment = Alignment.Top,
-                key = { it },
-            ) { page ->
-                val which = if (page == 0) ShadePanel.NOTIFICATIONS else ShadePanel.QUICK_SETTINGS
-                val whichShape = shapeOf(which)
-                val whichSplit = whichShape == ShadeShape.SPLIT_CLOCK
-                val whichDetail = whichShape == ShadeShape.LIST_DETAIL
-                val pageAlign = when {
-                    whichShape == ShadeShape.CARD -> if (which == ShadePanel.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd
-                    whichSplit -> Alignment.TopEnd
-                    which == ShadePanel.NOTIFICATIONS -> if (wide) Alignment.TopCenter else Alignment.TopStart
-                    wide && ccCentered -> Alignment.TopCenter
-                    wide && ccLeft -> Alignment.TopStart
-                    else -> Alignment.TopEnd
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(which) { detectTapGestures { closeBy(PanelClose.TAP_OUTSIDE) } },
-                    contentAlignment = pageAlign,
-                ) {
-                    if (which == ShadePanel.NOTIFICATIONS) {
-                        NotificationCenter(
-                            panelModifier(ShadePanel.NOTIFICATIONS),
-                            showClock && !whichSplit && whichShape != ShadeShape.CARD,
-                            grouped,
-                            sections,
-                            listMax = if (whichShape == ShadeShape.CARD) cardListMax else Dp.Infinity,
-                            onClose = { closeBy(PanelClose.FROM_PANEL) },
-                            detail = whichDetail,
-                            onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) },
-                        ) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
-                    } else {
-                        ControlCenter(
-                            panelModifier(ShadePanel.QUICK_SETTINGS),
-                            status,
-                            ccControls,
-                            onCcControls,
-                            ccSize,
-                            ccOptions,
-                            wide,
-                            onClose,
-                            focusModes,
-                            activeFocus,
-                            onFocus,
-                            panelOpen = open,
-                            pageBack = pageBack,
-                            ccLayout = ccLayout,
-                            onCcLayout = onCcLayout,
-                            onEditingChanged = { ccEditing = it },
-                            onNeedsSetup = { setupKind = it },
-                            onOverAppHoldOverlay = { overAppHoldOverlay = it },
-                        ) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
-                    }
-                }
-            }
-        }
-    }
-    overAppHoldOverlay?.invoke()
-    OverlayBackHandler(setupKind != null) { setupKind = null }
-    NativeToggleSetupPrompt(
-        kind = setupKind,
-        onDismiss = { setupKind = null },
-        onOpenSettings = { kind ->
-            setupKind = null
+    LaunchedEffect(panel) {
+        if (open && panel != null) {
+            openNativeSystemShade(context, panel, onSystemPanel)
+            Diagnostics.panelClosed(panel, PanelClose.CONTROL)
             onClose()
-            ModQuickToggle.openSystemSettings(rootContext, kind)
-        },
-    )
+        }
     }
 }
 
