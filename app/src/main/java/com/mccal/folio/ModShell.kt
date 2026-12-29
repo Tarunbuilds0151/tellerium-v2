@@ -686,8 +686,7 @@ internal object ModRadioState {
                 addAction(android.net.ConnectivityManager.CONNECTIVITY_ACTION)
             }
             runCatching {
-                if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-                else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(receiver, filter)
+                androidx.core.content.ContextCompat.registerReceiver(app, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
             }
 
             val observer = object : android.database.ContentObserver(mainHandler) {

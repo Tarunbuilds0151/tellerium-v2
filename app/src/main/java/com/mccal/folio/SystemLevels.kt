@@ -137,10 +137,10 @@ internal class SystemLevels(private val context: Context, private val onChange: 
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> stopPolling()
                 Intent.ACTION_SCREEN_ON -> { startPolling(); requestRefresh() }
-                // Volume and mute broadcasts name a stream; refresh when media, ring, or alarm changes.
+                // Volume and mute broadcasts name a stream; wake immediately only for music (media) stream changes.
                 VOLUME_CHANGED_ACTION, STREAM_MUTE_CHANGED_ACTION -> {
                     val stream = intent.getIntExtra(EXTRA_STREAM_TYPE, AudioManager.STREAM_MUSIC)
-                    if (stream == AudioManager.STREAM_MUSIC || stream == AudioManager.STREAM_RING || stream == AudioManager.STREAM_ALARM) {
+                    if (stream == AudioManager.STREAM_MUSIC) {
                         requestRefresh()
                     }
                 }
