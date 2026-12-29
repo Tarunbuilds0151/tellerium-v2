@@ -7,6 +7,8 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.net.Uri
 import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -39,14 +41,41 @@ internal object AppIconPictures {
         return File(dir(context), "$hash.png")
     }
 
-    private val cache = object : LruCache<String, Bitmap>(24) {}
+    private val cache = object : LruCache<String, Bitmap>(64) {}
+    private val imageBitmapCache = object : LruCache<String, ImageBitmap>(96) {}
+    private val appIconCache = object : LruCache<String, ImageBitmap>(128) {}
 
     /** The picture, from memory if it has been drawn before at this [stamp]. */
     fun cached(appId: String, stamp: Long): Bitmap? = cache.get("$appId:$stamp")
 
-    suspend fun load(context: Context, appId: String, stamp: Long): Bitmap? = withContext(Dispatchers.IO) {
-        cached(appId, stamp) ?: fileFor(context, appId).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }?.also { cache.put("$appId:$stamp", it) }
+    /** Cached Compose ImageBitmap for a custom app icon at [stamp]. */
+    fun cachedImageBitmap(appId: String, stamp: Long): ImageBitmap? =
+        imageBitmapCache.get("$appId:$stamp") ?: cached(appId, stamp)?.let { bmp ->
+            bmp.asImageBitmap().also { img -> imageBitmapCache.put("$appId:$stamp", img) }
+        }
+
+    /** Cached generic decoded app icon ImageBitmap keyed by icon identity + size/shape. */
+    fun cachedAppIcon(key: String): androidx.compose.ui.graphics.ImageBitmap? = appIconCache.get(key)
+
+    fun cacheAppIcon(key: String, bitmap: androidx.compose.ui.graphics.ImageBitmap) {
+        appIconCache.put(key, bitmap)
     }
+
+    fun clearAppIconCache() {
+        appIconCache.evictAll()
+    }
+
+    suspend fun load(context: Context, appId: String, stamp: Long): Bitmap? = withContext(Dispatchers.IO) {
+        cached(appId, stamp) ?: fileFor(context, appId).takeIf { it.exists() }?.let {
+            BitmapFactory.decodeFile(it.path)
+        }?.also { bmp ->
+            cache.put("$appId:$stamp", bmp)
+            imageBitmapCache.put("$appId:$stamp", bmp.asImageBitmap())
+        }
+    }
+
+    suspend fun loadImageBitmap(context: Context, appId: String, stamp: Long): androidx.compose.ui.graphics.ImageBitmap? =
+        cachedImageBitmap(appId, stamp) ?: load(context, appId, stamp)?.let { cachedImageBitmap(appId, stamp) }
 
     /** Copies the picture at [uri] into Folio, cropped to a square from its middle. Returns the new stamp, or null if it can't be read. */
     suspend fun save(context: Context, appId: String, uri: Uri): Long? = withContext(Dispatchers.IO) {

@@ -92,6 +92,7 @@ internal fun ModStatusPager(ink: Color, timeSize: TextUnit, detailSize: TextUnit
     var dragging by remember { mutableStateOf(false) }
     val dots by animateFloatAsState(if (dragging || abs(position.value - current) > .01f) 1f else 0f,
         FolioMotion.spring(FolioMotion.Quick), label = "status pager dots")
+    val battery = rememberBatteryState()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val pillHeight = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
@@ -108,7 +109,25 @@ internal fun ModStatusPager(ink: Color, timeSize: TextUnit, detailSize: TextUnit
                 scaleX = s; scaleY = s
             }, contentAlignment = Alignment.Center) {
                 when (page) {
-                    StatusPage.STATUS -> status()
+                    StatusPage.STATUS -> androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
+                        if (maxWidth >= (FolioSpace.HUGE * 4).dp) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(FolioSpace.SMALL.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                status()
+                                IosBatteryCapsule(battery, ink)
+                            }
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(FolioSpace.HAIR.dp),
+                            ) {
+                                status()
+                                IosBatteryCapsule(battery, ink)
+                            }
+                        }
+                    }
                     StatusPage.MEDIA -> media?.let { MediaPage(it, ink, detailSize, active = current == index && !dragging) }
                         ?: EmptyPage(Icons.Rounded.MusicNote, androidx.compose.ui.res.stringResource(R.string.not_playing), ink, detailSize)
                     StatusPage.EVENT -> event?.let { EventPage(it, ink, timeSize, detailSize) }

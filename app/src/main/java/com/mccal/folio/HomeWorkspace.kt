@@ -165,9 +165,9 @@ internal fun ExpandedWorkspace(
         }
     }
     val place: Modifier.(Float) -> Modifier = { x ->
-        offset {
+        graphicsLayer {
             val physicalPosition = nativePager.currentPage + nativePager.currentPageOffsetFraction
-            IntOffset((x - motion.offset(physicalPosition)).roundToInt(), 0)
+            translationX = x - motion.offset(physicalPosition)
         }
     }
     // A pane that has slid off to the left leaves its last stretch in the margin before the first grid column (the panes
@@ -482,6 +482,13 @@ internal fun SharedHomeGrid(
     val foldShift by animateFloatAsState((fold?.second ?: 0f) + tabletopExtra, FolioMotion.spring(.85f to 380f), label = "fold shift")
     val foldRow = fold?.first ?: Int.MAX_VALUE
     fun rowTop(row: Int) = cells.y(row) + if (row >= foldRow) foldShift else 0f
+    val groupShape = remember { RoundedCornerShape(FolioRadius.GROUP.dp) }
+    val dropHintShape = remember { RoundedCornerShape(18.dp) }
+    val launchItem = remember(onLaunch, edit.active) {
+        { app: AppEntry, bounds: android.graphics.Rect? -> if (!edit.active) onLaunch(app, bounds) }
+    }
+    val launchFirstFromFolder = remember(onLaunch) { { app: AppEntry -> onLaunch(app, null) } }
+    val openFolder = remember(onFolder) { { id: String -> onFolder(id) } }
     CompositionLocalProvider(LocalHomeIconSize provides geometry.iconSize) {
     Box(Modifier.fillMaxWidth().height((cells.height(renderedRows) + foldShift).dp)
         .onGloballyPositioned { gridTopDp = with(density) { it.boundsInWindow().top.toDp().value } }) {
@@ -495,7 +502,6 @@ internal fun SharedHomeGrid(
             val savedApp = appsById[savedId]
             val savedFolder = folders.firstOrNull { it.id == savedId }
             val previewId = previewAt(globalIndex)
-            // With a folder plate showing (FolderOrRoom), the plate is the feedback; the cell outline would double it.
             val highlighted = drag.active && target == cell && (drag.mergePreview == null || savedId != drag.mergePreview)
             val gap = hiddenIndex == globalIndex
             val row = localIndex / GRID_COLUMNS
@@ -503,26 +509,23 @@ internal fun SharedHomeGrid(
             Box(Modifier.offset(x = cellX(localIndex % GRID_COLUMNS, row), y = rowTop(row).dp)
                 .width(cellWidth).height(cellHeight.dp).testTag("home-cell-$globalIndex")
                 .dropRegion(drag, cell, savedApp?.id ?: savedFolder?.id, page)
-                // Keyboard and switch focus goes to the app or folder itself, not the empty cell behind it.
                 .focusProperties { canFocus = false }
-                .combinedClickable(onClick = { if (savedFolder != null) onFolder(savedFolder.id) else if (edit.active) edit.stop() },
+                .combinedClickable(onClick = { if (savedFolder != null) openFolder(savedFolder.id) else if (edit.active) edit.stop() },
                     onLongClick = { if (savedId == null && !drag.active) onEmptyWidget(globalIndex) },
-                    // Only on an empty cell outside jiggle mode, so a tap on an app or folder isn't held back waiting
-                    // for a second one.
                     onDoubleClick = onEmptyDoubleTap?.takeIf { savedId == null && !edit.active && !drag.active })
-                .background(if (highlighted) Glass.copy(alpha = .25f) else Color.Transparent, RoundedCornerShape(FolioRadius.GROUP.dp))
-                .border(if (highlighted) 2.dp else 0.dp,
-                    if (highlighted) Color.White.copy(alpha = .8f) else Color.Transparent, RoundedCornerShape(FolioRadius.GROUP.dp)),
+                .then(if (highlighted) Modifier.background(Glass.copy(alpha = .25f), groupShape).border(2.dp, Color.White.copy(alpha = .8f), groupShape) else Modifier),
                 contentAlignment = Alignment.TopCenter) {
                 if (showsDropHint(drag.active, drag.source?.appId != null, gap, previewId, globalIndex in widgetCells)) Box(
                     Modifier.size(iconSize.dp).testTag(if (gap) "drag-gap-home-$globalIndex" else "empty-home-slot-$globalIndex")
-                        .background(Glass.copy(alpha = if (gap) .16f else .08f), RoundedCornerShape(18.dp))
-                        .border(if (gap) 2.dp else 1.dp, Color.White.copy(alpha = if (gap) .55f else .3f), RoundedCornerShape(18.dp)))
+                        .background(Glass.copy(alpha = if (gap) .16f else .08f), dropHintShape)
+                        .border(if (gap) 2.dp else 1.dp, Color.White.copy(alpha = if (gap) .55f else .3f), dropHintShape))
             }
         }
 
-        val ids = (if (page == -1) savedLeadingSlots + previewLeadingSlots
+        val ids = remember(page, savedSlots, savedLeadingSlots, previewSlots, previewLeadingSlots) {
+            (if (page == -1) savedLeadingSlots + previewLeadingSlots
             else savedSlots.slicePage(pageRange) + previewSlots.slicePage(pageRange)).filterNotNull().distinct()
+        }
         ids.forEach { id ->
             val savedIndex = savedIndexOf(id)
             val previewIndex = previewIndexOf(id)
@@ -531,7 +534,6 @@ internal fun SharedHomeGrid(
             key(id) {
                 val localIndex = renderIndex - pageStart
                 val row = localIndex / GRID_COLUMNS
-                // Slide only while rearranging; a new screen size (folding) must place icons immediately.
                 val animatedOffset by animateIntOffsetAsState(
                     with(density) { IntOffset(cellX(localIndex % GRID_COLUMNS, row).toPx().roundToInt(), rowTop(row).dp.toPx().roundToInt()) },
                     animationSpec = if (drag.active || edit.active || layoutSettling) FolioMotion.spring(FolioMotion.Snap, IntOffset(1, 1))
@@ -541,16 +543,25 @@ internal fun SharedHomeGrid(
                 val visible = previewIndex != null && previewIndex in pageRange && renderIndex != hiddenIndex
                 val opacity by animateFloatAsState(
                     if (dimDragged && id == draggedId) .28f else 1f,
+                    if (drag.active) FolioMotion.spring(FolioMotion.Quick) else androidx.compose.animation.core.snap(),
                     label = "home insertion visibility $id", // english-only
                 )
                 val plateOn = drag.mergePreview == id
-                val plateGrowth by animateFloatAsState(if (plateOn) 1f else 0f,
-                    FolioMotion.spring(if (plateOn) FolioMotion.Quick else FolioMotion.Firm), label = "folderPlate $id")
+                val plateGrowth by animateFloatAsState(
+                    if (plateOn) 1f else 0f,
+                    if (drag.active) FolioMotion.spring(if (plateOn) FolioMotion.Quick else FolioMotion.Firm) else androidx.compose.animation.core.snap(),
+                    label = "folderPlate $id", // english-only
+                )
+                val appClick = remember(app.id, launchItem) { { rect: android.graphics.Rect -> launchItem(app, rect) } }
+                val appLongClick = remember(app.id, onActions) { { onActions(app) } }
+                val appRemove = if (edit.active && savedIndex != null) {
+                    remember(savedIndex, edit) { { edit.onRemove(DropTarget.Home(savedIndex)) } }
+                } else null
                 Box(Modifier.offset { animatedOffset }.width(cellWidth).height(rowHeight.dp)
                     .graphicsLayer { alpha = opacity * drag.landing.cellAlpha(id) }.moveActions(id, page, onMove).testTag("home-app-$id"), contentAlignment = Alignment.TopCenter) {
                     if (visible) AppTile(app, iconSize, labels,
-                        onClick = { if (!edit.active) onLaunch(app, it) }, onLongClick = { onActions(app) },
-                        onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,
+                        onClick = appClick, onLongClick = appLongClick,
+                        onRemove = appRemove,
                         plate = if (plateOn || plateGrowth > .001f) ({ plateGrowth }) else null)
                 }
             }
@@ -563,18 +574,20 @@ internal fun SharedHomeGrid(
                 val localIndex = renderIndex - pageStart
                 val row = localIndex / GRID_COLUMNS
                 val place = with(density) { IntOffset(cellX(localIndex % GRID_COLUMNS, row).toPx().roundToInt(), rowTop(row).dp.toPx().roundToInt()) }
-                // With the motion pass, a folder pushed along by a drag slides with the apps around it, on the same stiff spring;
-                // without it, it jumps as it always did. Only while rearranging: a new screen size (folding) places it at once.
                 val slides = FolioMotion.v2 && (drag.active || edit.active || layoutSettling)
                 val placed by animateIntOffsetAsState(place,
                     animationSpec = if (slides) FolioMotion.spring<IntOffset>(FolioMotion.Snap) else androidx.compose.animation.core.snap(),
                     label = "folderSlide ${folder.id}")
+                val folderRemove = if (edit.active && savedIndex != null) {
+                    remember(savedIndex, edit) { { edit.onRemove(DropTarget.Home(savedIndex)) } }
+                } else null
+                val folderTap = remember(folder.id, openFolder) { { openFolder(folder.id) } }
                 FolderTile(folder, appsById, iconSize, labels, drag, page,
                     Modifier.offset { placed }.width(cellWidth).height(rowHeight.dp)
                         .moveActions(folder.id, page, onMove).testTag("home-folder-${folder.id}"),
-                    onLaunchApp = { onLaunch(it, null) },
-                    onRemove = if (edit.active && savedIndex != null) {{ edit.onRemove(DropTarget.Home(savedIndex)) }} else null,
-                    onClick = { onFolder(folder.id) })
+                    onLaunchApp = launchFirstFromFolder,
+                    onRemove = folderRemove,
+                    onClick = folderTap)
             }
         }
         pageWidgets.forEach { placement ->
