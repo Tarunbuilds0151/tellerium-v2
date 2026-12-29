@@ -25,10 +25,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.platform.LocalContext
 
 @Composable
 internal fun AppearanceSettings(state: AppearanceState, onMode: (AppearanceMode) -> Unit,
@@ -78,6 +80,45 @@ internal fun AppearanceSettings(state: AppearanceState, onMode: (AppearanceMode)
                     }, Modifier.weight(1f).padding(start = FolioSpace.MEDIUM.dp), color = Color.White, fontSize = FolioType.BODY.sp)
                     if (state.accent == choice) Icon(Icons.Rounded.Check, null, tint = LocalAccent.current.ink, modifier = Modifier.size(20.dp))
                 }
+            }
+        }
+        SheetGroupLabel(stringResource(R.string.appearance_glass_group))
+        SheetGroup {
+            val context = LocalContext.current
+            LaunchedEffect(context) { ModGlassMode.watch(context) }
+            val powerSaving = ModPower.saving
+            val liteGlass = ModGlassMode.effectiveLite(context)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = FolioTouch.MIN.dp)
+                    .toggleable(value = liteGlass, enabled = !powerSaving, role = Role.Switch) {
+                        ModGlassMode.setLite(context, it)
+                    }
+                    .padding(horizontal = FolioSpace.LARGE.dp, vertical = FolioSpace.SMALL.dp)
+                    .testTag("appearance-lite-glass"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = FolioSpace.MEDIUM.dp)) {
+                    Text(
+                        stringResource(R.string.appearance_lite_glass_title),
+                        color = Color.White,
+                        fontSize = FolioType.BODY.sp,
+                    )
+                    Text(
+                        stringResource(R.string.appearance_lite_glass_subtitle),
+                        color = Color.White.copy(alpha = .58f),
+                        fontSize = FolioType.FOOTNOTE.sp,
+                        lineHeight = (FolioType.FOOTNOTE + FolioSpace.TINY).sp,
+                    )
+                }
+                Switch(
+                    checked = liteGlass,
+                    onCheckedChange = null,
+                    enabled = !powerSaving,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = LocalAccent.current.fill,
+                    ),
+                )
             }
         }
         if (state.mode == AppearanceMode.SUNRISE_SUNSET) {

@@ -307,6 +307,15 @@ internal object FolioLiquid {
     const val NC_TIME_LINE_SP = 58
     const val STEP_BADGE_SIZE = 28
     const val STEP_CHECK_ICON_SIZE = 18
+    const val GLASS_REFRACTION_BAND_DP = 10
+    const val GLASS_CHROMATIC_SHIFT_PX = 2.4f
+    const val GLASS_LENS_STRENGTH = 0.08f
+    const val GLASS_BLUR_RADIUS_DP = 18
+    const val LIQUID_GLASS_CONTAINER_ALPHA = 0.24f
+    const val LITE_GLASS_FILL_ALPHA = 0.36f
+    const val WALLPAPER_LAUNCH_SCALE = 1.08f
+    const val GRID_SETTLE_SCALE = 0.94f
+    const val LOW_RAM_BYTES_THRESHOLD = 4_500_000_000L
 
     fun specularRimBrush(highlighted: Boolean = false): androidx.compose.ui.graphics.Brush =
         androidx.compose.ui.graphics.Brush.linearGradient(

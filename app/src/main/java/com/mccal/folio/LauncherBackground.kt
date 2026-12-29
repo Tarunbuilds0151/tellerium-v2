@@ -1,6 +1,7 @@
 package com.mccal.folio
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,11 +10,21 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -504,6 +515,15 @@ class LauncherBackgroundController(
         revertSharedChoice()
     }
 
+    override fun onResume(owner: LifecycleOwner) {
+        ModLaunch.onShown()
+        ModWallpaperMotion.onResumeToHome()
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        ModWallpaperMotion.onStopToApp()
+    }
+
     override fun onDestroy(owner: LifecycleOwner) {
         generation++
         preview?.releaseBitmap()
@@ -775,5 +795,57 @@ class LauncherBackgroundController(
         private const val PREVIEW_GRANT_OPERATION = "previewGrantOperation"
         private const val PHASE_DECODING = "decoding"
         private const val PHASE_READY = "ready"
+    }
+}
+
+private tailrec fun Context.findWallpaperLifecycleOwner(): LifecycleOwner? = when (this) {
+    is LifecycleOwner -> this
+    is ContextWrapper -> baseContext.findWallpaperLifecycleOwner()
+    else -> null
+}
+
+@Composable
+internal fun rememberWallpaperZoomScale(): Float {
+    val reduce = modStill()
+    val zoomed = ModWallpaperMotion.zoomed && !reduce
+    val animated by animateFloatAsState(
+        targetValue = if (zoomed) FolioLiquid.WALLPAPER_LAUNCH_SCALE else 1f,
+        animationSpec = if (zoomed) FolioMotion.spring(.92f to 170f) else FolioMotion.spring(.82f to 250f),
+        label = "wallpaper zoom",
+    )
+    return animated
+}
+
+@Composable
+internal fun Modifier.wallpaperMotion(): Modifier {
+    val scale = rememberWallpaperZoomScale()
+    val context = LocalContext.current
+    DisposableEffect(context) {
+        val owner = context.findWallpaperLifecycleOwner()
+        val observer = if (owner != null) LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    ModLaunch.onShown()
+                    ModWallpaperMotion.onResumeToHome()
+                }
+                Lifecycle.Event.ON_STOP -> ModWallpaperMotion.onStopToApp()
+                else -> Unit
+            }
+        } else null
+        if (owner != null && observer != null) owner.lifecycle.addObserver(observer)
+        onDispose { if (owner != null && observer != null) owner.lifecycle.removeObserver(observer) }
+    }
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        val o = ModLaunch.origin
+        transformOrigin = if (o == Rect.Zero || size.width <= 0f) {
+            TransformOrigin.Center
+        } else {
+            TransformOrigin(
+                (o.center.x / size.width).coerceIn(0f, 1f),
+                (o.center.y / size.height).coerceIn(0f, 1f),
+            )
+        }
     }
 }

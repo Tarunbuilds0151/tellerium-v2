@@ -3037,4 +3037,7 @@
     <string name="mod_shell_shizuku_status_permission">Shizuku is running — tap to authorize</string>
     <string name="mod_shell_shizuku_status_stopped">Shizuku is installed but not started</string>
     <string name="mod_shell_wireless_status_ready">Wireless Debugging helper is ready</string>
+    <string name="appearance_glass_group">Liquid Glass</string>
+    <string name="appearance_lite_glass_title">Lite Glass Mode</string>
+    <string name="appearance_lite_glass_subtitle">Swap GPU glass shaders for fast frosted rims. Automatically enabled on low-RAM devices or Battery Saver.</string>
 </resources>

@@ -1,6 +1,15 @@
 package com.mccal.folio
 
 import android.graphics.Bitmap
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * The blur behind Folio's panels over another app, on a phone whose system will not blur windows. The screen picture is taken once, before the
@@ -12,6 +21,32 @@ internal object FrostBlur {
     const val MAX_SIDE = 160
     const val RADIUS = 3
     const val PASSES = 3
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun renderEffectBlur(radiusPx: Float): RenderEffect? {
+        if (radiusPx <= 0.5f) return null
+        return runCatching {
+            RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+        }.getOrNull()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun composeBlurEffect(radiusPx: Float): androidx.compose.ui.graphics.RenderEffect? =
+        renderEffectBlur(radiusPx)?.asComposeRenderEffect()
+
+    fun containerBlurModifier(
+        modifier: Modifier,
+        radiusDp: Dp = FolioLiquid.GLASS_BLUR_RADIUS_DP.dp,
+        enabled: Boolean = true,
+    ): Modifier {
+        if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return modifier
+        return modifier.applyBlurEffectApi31(radiusDp)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun Modifier.applyBlurEffectApi31(radiusDp: Dp): Modifier = graphicsLayer {
+        renderEffect = composeBlurEffect(radiusDp.toPx())
+    }
 
     /** [source] shrunk by halves (which averages, so the picture stays clean) until its longest side is at most [maxSide], then blurred. [source] must be a software bitmap. */
     fun blurred(source: Bitmap, maxSide: Int = MAX_SIDE, radius: Int = RADIUS, passes: Int = PASSES): Bitmap {

@@ -312,6 +312,16 @@ internal fun androidx.compose.ui.Modifier.fadingVerticalScroll(state: androidx.c
 /** Reduce Transparency is in effect (the setting, or Android's high contrast): glass controls show as nearly solid. */
 internal val LocalSolidGlass = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/** Lite Glass Mode preference (swaps GPU lens shaders for lightweight frosted rims on low-RAM/Battery Saver). */
+internal val LocalLiteGlass = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+internal fun androidx.compose.ui.Modifier.liquidSurfaceGlass(
+    shape: androidx.compose.ui.graphics.Shape,
+    cornerDp: androidx.compose.ui.unit.Dp = FolioRadius.LIQUID_CARD.dp,
+    onLight: Boolean = false,
+    strength: Float = 1f,
+): androidx.compose.ui.Modifier = liquidContainerGlass(shape = shape, cornerDp = cornerDp, onLight = onLight, strength = strength)
+
 /** Android 14+ high contrast (Settings › Accessibility › Contrast). Earlier versions don't expose it, so it's off. */
 @androidx.compose.runtime.Composable
 internal fun rememberSystemHighContrast(): Boolean {

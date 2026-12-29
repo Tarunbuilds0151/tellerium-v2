@@ -1,12 +1,24 @@
 package com.mccal.folio
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
@@ -18,17 +30,231 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.fillMaxWidth
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+
+internal object ModGlassMode {
+    private const val PREFS_NAME = "folio_liquid_glass"
+    private const val KEY_USER_SET = "lite_user_set"
+    private const val KEY_ENABLED = "lite_enabled"
+
+    var liteOverride by mutableStateOf<Boolean?>(null)
+        private set
+
+    @Volatile private var initialized = false
+    @Volatile private var cachedLowRam: Boolean? = null
+
+    fun watch(context: Context) {
+        ModPower.watch(context)
+        if (initialized) return
+        initialized = true
+        runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_USER_SET, false)) {
+                liteOverride = prefs.getBoolean(KEY_ENABLED, false)
+            }
+        }
+        isLowRamDevice(context)
+    }
+
+    fun isLowRamDevice(context: Context): Boolean {
+        cachedLowRam?.let { return it }
+        val am = context.applicationContext.getSystemService(ActivityManager::class.java)
+        val memInfo = ActivityManager.MemoryInfo()
+        runCatching { am?.getMemoryInfo(memInfo) }
+        val low = (am?.isLowRamDevice == true) ||
+            (memInfo.totalMem > 0L && memInfo.totalMem <= FolioLiquid.LOW_RAM_BYTES_THRESHOLD)
+        cachedLowRam = low
+        return low
+    }
+
+    fun effectiveLite(context: Context): Boolean =
+        ModPower.saving || (liteOverride ?: isLowRamDevice(context))
+
+    fun setLite(context: Context, enabled: Boolean) {
+        initialized = true
+        liteOverride = enabled
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_USER_SET, true)
+                .putBoolean(KEY_ENABLED, enabled)
+                .apply()
+        }
+    }
+}
+
+@Composable
+internal fun rememberLiteGlassMode(): Boolean {
+    val context = LocalContext.current
+    LaunchedEffect(context) { ModGlassMode.watch(context) }
+    return LocalSolidGlass.current || LocalLiteGlass.current || ModGlassMode.effectiveLite(context)
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object AgslLiquidGlass {
+    private val shaderSource = """
+        uniform shader content;
+        uniform float2 iResolution;
+        uniform float iCorner;
+        uniform float iStrength;
+        uniform float iChromatic;
+        uniform float iRefractBand;
+
+        float sdRoundedBox(float2 p, float2 b, float r) {
+            float2 q = abs(p) - b + float2(r);
+            return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+        }
+
+        half4 main(float2 fragCoord) {
+            float2 res = max(iResolution, float2(1.0));
+            float2 halfSize = res * 0.5;
+            float r = clamp(iCorner, 0.0, min(halfSize.x, halfSize.y));
+            float2 p = fragCoord - halfSize;
+            float d = sdRoundedBox(p, halfSize, r);
+            float2 q = abs(p) - halfSize + float2(r);
+            float2 sgn = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+            float2 grad = (q.x > 0.0 && q.y > 0.0)
+                ? normalize(q) * sgn
+                : (q.x > q.y ? float2(sgn.x, 0.0) : float2(0.0, sgn.y));
+            float band = max(iRefractBand, 1.0);
+            float inside = 1.0 - smoothstep(-0.5, 1.0, d);
+            float edge = (1.0 - smoothstep(0.0, band, max(-d, 0.0))) * inside;
+            float2 refractOffset = -grad * (edge * iRefractBand * 0.18 * iStrength);
+            float2 disp = grad * (edge * iChromatic * iStrength);
+            float2 minUv = float2(0.5);
+            float2 maxUv = max(res - float2(0.5), float2(0.5));
+            half4 base = content.eval(clamp(fragCoord + refractOffset, minUv, maxUv));
+            half4 redSample = content.eval(clamp(fragCoord + refractOffset + disp, minUv, maxUv));
+            half4 blueSample = content.eval(clamp(fragCoord + refractOffset - disp, minUv, maxUv));
+            float dispMix = 0.42 * edge;
+            half3 rgb = half3(
+                mix(base.r, redSample.r, half(dispMix)),
+                base.g,
+                mix(base.b, blueSample.b, half(dispMix))
+            );
+            float specDir = clamp(dot(grad, float2(-0.72, -0.69)), 0.0, 1.0);
+            float rimBand = (1.0 - smoothstep(0.0, 2.2, abs(d))) * inside;
+            float gloss = (specDir * edge * 0.16 + rimBand * (0.10 + 0.20 * specDir)) * iStrength;
+            half a = base.a;
+            half3 lit = rgb + half3(half(gloss * float(a)));
+            return half4(clamp(lit, half3(0.0), half3(a)), a);
+        }
+    """.trimIndent() // english-only
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    class EffectCache {
+        private val shader: RuntimeShader? = runCatching { RuntimeShader(shaderSource) }.getOrNull()
+        private var lastW = -1f
+        private var lastH = -1f
+        private var lastCorner = -1f
+        private var lastStrength = -1f
+        private var cached: androidx.compose.ui.graphics.RenderEffect? = null
+
+        fun effectFor(
+            width: Float,
+            height: Float,
+            cornerPx: Float,
+            strength: Float,
+            chromaticPx: Float,
+            refractBandPx: Float,
+        ): androidx.compose.ui.graphics.RenderEffect? {
+            val s = shader ?: return null
+            if (width <= 1f || height <= 1f || strength <= 0.01f) return null
+            if (width == lastW && height == lastH && cornerPx == lastCorner && strength == lastStrength && cached != null) {
+                return cached
+            }
+            return runCatching {
+                s.setFloatUniform("iResolution", width, height)
+                s.setFloatUniform("iCorner", cornerPx)
+                s.setFloatUniform("iStrength", strength)
+                s.setFloatUniform("iChromatic", chromaticPx)
+                s.setFloatUniform("iRefractBand", refractBandPx)
+                RenderEffect.createRuntimeShaderEffect(s, "content").asComposeRenderEffect()
+            }.getOrNull().also {
+                lastW = width
+                lastH = height
+                lastCorner = cornerPx
+                lastStrength = strength
+                cached = it
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun Modifier.applyAgslGlassLayer(
+    cornerDp: Dp,
+    strength: Float,
+    chromaticPx: Float,
+): Modifier {
+    val cache = remember { AgslLiquidGlass.EffectCache() }
+    val density = LocalDensity.current
+    val cornerPx = with(density) { cornerDp.toPx() }
+    val bandPx = with(density) { FolioLiquid.GLASS_REFRACTION_BAND_DP.dp.toPx() }
+    val lensScale = strength * (FolioLiquid.GLASS_LENS_STRENGTH * 9.0f)
+    return graphicsLayer {
+        renderEffect = cache.effectFor(
+            width = size.width,
+            height = size.height,
+            cornerPx = cornerPx,
+            strength = lensScale,
+            chromaticPx = chromaticPx,
+            refractBandPx = bandPx,
+        )
+    }
+}
+
+/**
+ * Applies API 33+ AGSL Liquid Glass lens refraction, specular top-left rim, and faint chromatic edge dispersion
+ * to floating containers (dock, search pill, folders, widget frames). Never applied to individual app icons.
+ */
+internal fun Modifier.liquidGlassShader(
+    cornerDp: Dp = FolioRadius.LIQUID_CARD.dp,
+    strength: Float = 1f,
+    chromaticPx: Float = FolioLiquid.GLASS_CHROMATIC_SHIFT_PX,
+): Modifier = composed {
+    val lite = rememberLiteGlassMode()
+    if (lite || strength <= 0.01f || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        this
+    } else {
+        applyAgslGlassLayer(cornerDp = cornerDp, strength = strength, chromaticPx = chromaticPx)
+    }
+}
+
+/**
+ * Floating container liquid-glass chrome for folders, widgets, search pills, and cards:
+ * combines translucent tint, specular rim gradient, and cached GPU AGSL shader on API 33+ when Lite mode is off.
+ */
+internal fun Modifier.liquidContainerGlass(
+    shape: Shape,
+    cornerDp: Dp = FolioRadius.LIQUID_CARD.dp,
+    onLight: Boolean = false,
+    strength: Float = 1f,
+): Modifier = composed {
+    val solid = LocalSolidGlass.current
+    val containerColor = when {
+        solid -> FolioColors.SurfaceCard
+        onLight -> FolioColors.LiquidGlassSurface
+        else -> FolioColors.LiquidGlassSurfaceDark
+    }
+    liquidGlassShader(cornerDp = cornerDp, strength = strength)
+        .background(containerColor, shape)
+        .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(), shape)
+}
 
 /*
  * my-folio mod: the liquid glass pieces added on top of upstream Folio, kept in this one file (plus ModLaunchMotion.kt) so
@@ -111,34 +337,36 @@ internal fun Modifier.iosIconRim(shape: Shape): Modifier = drawWithCache {
  * iOS 27 floating liquid-glass capsule for the bottom dock and Search pill:
  * dark translucent body, upper specular sheen, and crisp outer white edge highlight.
  */
-internal fun Modifier.liquidDockGlass(shape: Shape, onLight: Boolean = false, strength: Float = 1f): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val path = Path().apply { addOutline(outline) }
-    val w = size.width; val h = size.height
-    val fill = Brush.verticalGradient(
-        if (onLight) listOf(Color.White.copy(alpha = .54f), Color.White.copy(alpha = .38f))
-        else listOf(FolioColors.LiquidDockTop.copy(alpha = .54f), FolioColors.LiquidDockBottom.copy(alpha = .66f)),
-    )
-    val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = (if (onLight) .42f else .28f) * strength),
-        .36f to Color.White.copy(alpha = .05f * strength),
-        1f to Color.Transparent,
-    )
-    val rim = Brush.linearGradient(
-        0f to FolioColors.LiquidGlassRimWarm.copy(alpha = (if (onLight) .88f else .76f) * strength),
-        .42f to Color.White.copy(alpha = .22f * strength),
-        .78f to Color.White.copy(alpha = .14f * strength),
-        1f to FolioColors.LiquidGlassRimCool.copy(alpha = (if (onLight) .60f else .48f) * strength),
-        start = Offset(0f, 0f), end = Offset(w, h),
-    )
-    val rimStroke = Stroke(max(1.2f, 1.25.dp.toPx()) * 2f)
-    onDrawWithContent {
-        drawPath(path, fill)
-        drawPath(path, sheen)
-        drawContent()
-        clipPath(path) { drawPath(path, rim, style = rimStroke) }
-    }
-}
+internal fun Modifier.liquidDockGlass(shape: Shape, onLight: Boolean = false, strength: Float = 1f): Modifier =
+    liquidGlassShader(cornerDp = FolioRadius.LIQUID_DOCK.dp, strength = strength)
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val path = Path().apply { addOutline(outline) }
+            val w = size.width; val h = size.height
+            val fill = Brush.verticalGradient(
+                if (onLight) listOf(Color.White.copy(alpha = .54f), Color.White.copy(alpha = .38f))
+                else listOf(FolioColors.LiquidDockTop.copy(alpha = .54f), FolioColors.LiquidDockBottom.copy(alpha = .66f)),
+            )
+            val sheen = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = (if (onLight) .42f else .28f) * strength),
+                .36f to Color.White.copy(alpha = .05f * strength),
+                1f to Color.Transparent,
+            )
+            val rim = Brush.linearGradient(
+                0f to FolioColors.LiquidGlassRimWarm.copy(alpha = (if (onLight) .88f else .76f) * strength),
+                .42f to Color.White.copy(alpha = .22f * strength),
+                .78f to Color.White.copy(alpha = .14f * strength),
+                1f to FolioColors.LiquidGlassRimCool.copy(alpha = (if (onLight) .60f else .48f) * strength),
+                start = Offset(0f, 0f), end = Offset(w, h),
+            )
+            val rimStroke = Stroke(max(1.2f, 1.25.dp.toPx()) * 2f)
+            onDrawWithContent {
+                drawPath(path, fill)
+                drawPath(path, sheen)
+                drawContent()
+                clipPath(path) { drawPath(path, rim, style = rimStroke) }
+            }
+        }
 
 /**
  * White symbols for apps that have no monochrome layer: drawn out of the app's own coloured icon, so every app gets a
@@ -336,30 +564,32 @@ internal fun Modifier.liquidTouch(depth: Float = .97f, lean: Float = 6f, enabled
  * the sides, and a faint inner bottom glow, over whatever fill the tile already has. Off tiles get the full gloss; an
  * on (accent-filled) tile gets a lighter one so its colour stays true.
  */
-internal fun Modifier.glossyGlass(shape: Shape, strength: Float = 1f): Modifier = drawWithCache {
-    val outline: Outline = shape.createOutline(size, layoutDirection, this)
-    val path = Path().apply { addOutline(outline) }
-    val w = size.width; val h = size.height
-    val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = .20f * strength), .42f to Color.White.copy(alpha = .03f * strength),
-        1f to Color.Transparent)
-    val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = .12f * strength), Color.Transparent),
-        center = Offset(w * .5f, h * 1.05f), radius = max(w, h) * .72f)
-    val rim = Brush.linearGradient(
-        0f to FolioColors.LiquidGlassRimWarm.copy(alpha = .86f * strength),
-        .35f to Color.White.copy(alpha = .26f * strength),
-        .72f to Color.White.copy(alpha = .11f * strength),
-        1f to FolioColors.LiquidGlassRimCool.copy(alpha = .54f * strength),
-        start = Offset(0f, 0f), end = Offset(w, h))
-    val rimStroke = Stroke(max(1f, 1.15.dp.toPx()) * 2f)
-    onDrawWithContent {
-        drawContent()
-        clipPath(path) {
-            drawPath(path, sheen)
-            drawPath(path, glow)
-            drawPath(path, rim, style = rimStroke)
+internal fun Modifier.glossyGlass(shape: Shape, strength: Float = 1f): Modifier =
+    liquidGlassShader(cornerDp = FolioRadius.LIQUID_CARD.dp, strength = strength)
+        .drawWithCache {
+            val outline: Outline = shape.createOutline(size, layoutDirection, this)
+            val path = Path().apply { addOutline(outline) }
+            val w = size.width; val h = size.height
+            val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = .20f * strength), .42f to Color.White.copy(alpha = .03f * strength),
+                1f to Color.Transparent)
+            val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = .12f * strength), Color.Transparent),
+                center = Offset(w * .5f, h * 1.05f), radius = max(w, h) * .72f)
+            val rim = Brush.linearGradient(
+                0f to FolioColors.LiquidGlassRimWarm.copy(alpha = .86f * strength),
+                .35f to Color.White.copy(alpha = .26f * strength),
+                .72f to Color.White.copy(alpha = .11f * strength),
+                1f to FolioColors.LiquidGlassRimCool.copy(alpha = .54f * strength),
+                start = Offset(0f, 0f), end = Offset(w, h))
+            val rimStroke = Stroke(max(1f, 1.15.dp.toPx()) * 2f)
+            onDrawWithContent {
+                drawContent()
+                clipPath(path) {
+                    drawPath(path, sheen)
+                    drawPath(path, glow)
+                    drawPath(path, rim, style = rimStroke)
+                }
+            }
         }
-    }
-}
 
 /**
  * Home pages give a little while they move: a page that is part-way through a swipe sits back a few percent and comes

@@ -1,16 +1,21 @@
 package com.mccal.folio
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -25,11 +30,47 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
+
+internal object ModWallpaperMotion {
+    var zoomed by mutableStateOf(false)
+        private set
+    var settleTick by mutableIntStateOf(0)
+        private set
+
+    fun onAppLaunching() {
+        zoomed = true
+    }
+
+    fun onStopToApp() {
+        zoomed = true
+    }
+
+    fun onResumeToHome() {
+        if (zoomed) {
+            zoomed = false
+            settleTick++
+        }
+    }
+}
+
+private tailrec fun Context.findMotionLifecycleOwner(): LifecycleOwner? = when (this) {
+    is LifecycleOwner -> this
+    is ContextWrapper -> baseContext.findMotionLifecycleOwner()
+    else -> null
+}
 
 /*
  * my-folio mod: iOS-style app open and close, drawn by Folio itself.
@@ -37,7 +78,7 @@ import kotlinx.coroutines.launch
  * Android only lets the phone's own launcher animate an app's window out of an icon (it needs a system permission), and
  * the public ActivityOptions animations are ignored by many phones for any other Home. So Folio draws the transition:
  * a rounded window grows out of the exact rect of the tapped icon to the full screen, with the app's icon growing in
- * its middle the way the app's own splash screen shows it, while Home sinks back (0.95x) and dims. The app is started
+ * its middle the way the app's own splash screen shows it, while Home sinks back (0.94x) and dims. The app is started
  * as the window grows and fades in over it. Coming back, the window shrinks back into the icon and Home comes forward.
  *
  * Everything is drawn in one draw pass on Home's root and one graphics layer (scale), only while it moves.
@@ -65,9 +106,20 @@ internal object ModLaunch {
     private val fallback = Runnable { startPending() }
     private val stuck = Runnable { if (phase == Phase.OPENING && FolioForeground.visible.value) close() }
     private var opened = false
+    private var lastAndroidBounds: android.graphics.Rect? = null
+    private var hostView: WeakReference<View>? = null
+
+    internal fun attachHostView(view: View) {
+        hostView = WeakReference(view)
+    }
+
+    fun currentLaunchBundle(anchorView: View? = null): Bundle? =
+        launchActivityBundle(anchorView ?: hostView?.get(), lastAndroidBounds)
 
     /** Plays the opening and runs [start] (which starts the app) as the window grows. False: run [start] yourself. */
     fun begin(appIcon: Bitmap, bounds: android.graphics.Rect?, windowWidth: Int, windowHeight: Int, start: () -> Unit): Boolean {
+        lastAndroidBounds = bounds?.let { android.graphics.Rect(it) }
+        ModWallpaperMotion.onAppLaunching()
         if (!enabled || windowWidth <= 0 || windowHeight <= 0) return false
         val side = minOf(windowWidth, windowHeight) * .16f
         origin = if (bounds == null || bounds.isEmpty) Rect(Offset(windowWidth / 2f, windowHeight / 2f), side / 2f)
@@ -94,7 +146,11 @@ internal object ModLaunch {
     }
 
     /** The app did not open (an error): fold back at once. */
-    fun cancel() { pending = null; close() }
+    fun cancel() {
+        pending = null
+        ModWallpaperMotion.onResumeToHome()
+        close()
+    }
 
     /** The app now covers the screen: drop the window, keep Home sunk back until it returns. */
     fun onHidden() { if (opened) cardShown = false }
@@ -102,6 +158,7 @@ internal object ModLaunch {
     /** Home is in front again: shrink back into the icon if an app was opened from it. */
     fun onShown() {
         main.removeCallbacks(stuck)
+        ModWallpaperMotion.onResumeToHome()
         if (phase == Phase.OPENING && opened) close()
     }
 
@@ -118,12 +175,31 @@ internal object ModLaunch {
 @Composable
 internal fun Modifier.modLaunchMotion(): Modifier {
     val reduce = modStill()
-    SideEffect { ModLaunch.enabled = !reduce }
+    val view = LocalView.current
+    val context = LocalContext.current
+    SideEffect {
+        ModLaunch.enabled = !reduce
+        ModLaunch.attachHostView(view)
+    }
+    DisposableEffect(context, reduce) {
+        val owner = context.findMotionLifecycleOwner()
+        val observer = if (owner != null) LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> ModLaunch.onShown()
+                Lifecycle.Event.ON_STOP -> if (!reduce) ModWallpaperMotion.onStopToApp()
+                else -> Unit
+            }
+        } else null
+        if (owner != null && observer != null) owner.lifecycle.addObserver(observer)
+        onDispose { if (owner != null && observer != null) owner.lifecycle.removeObserver(observer) }
+    }
     if (reduce) return this
     // 0: icon at rest in its place. 1: the window fills the screen.
-    val p = androidx.compose.runtime.remember { Animatable(0f) }
+    val p = remember { Animatable(0f) }
+    val returnSettle = remember { Animatable(1f) }
     val phase = ModLaunch.phase
     val launches = ModLaunch.launches
+    val settleTick = ModWallpaperMotion.settleTick
     LaunchedEffect(phase, launches) {
         when (phase) {
             ModLaunch.Phase.OPENING -> {
@@ -143,6 +219,12 @@ internal fun Modifier.modLaunchMotion(): Modifier {
             ModLaunch.Phase.IDLE -> if (p.value != 0f) p.snapTo(0f)
         }
     }
+    LaunchedEffect(settleTick) {
+        if (settleTick > 0 && ModLaunch.phase == ModLaunch.Phase.IDLE) {
+            returnSettle.snapTo(FolioLiquid.GRID_SETTLE_SCALE)
+            returnSettle.animateTo(1f, FolioMotion.spring(.82f to 260f))
+        }
+    }
     val corner = 40.dp
     return drawWithContent {
         drawContent()
@@ -160,10 +242,12 @@ internal fun Modifier.modLaunchMotion(): Modifier {
         drawRoundRect(Color.Black, Offset(left, top), Size(w, h), CornerRadius(r, r), alpha = .38f + .32f * v.coerceIn(0f, 1f))
         drawRoundRect(Color.White, Offset(left, top), Size(w, h), CornerRadius(r, r), alpha = .14f * (1f - v.coerceIn(0f, 1f)),
             style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-        // The icon in the middle grows from its own size towards the size the app's splash screen shows it at.
+        // The icon in the middle grows from its own size with an elastic tap squish and spring overshoot.
         ModLaunch.icon?.let { img ->
             val target = o.width * 1.6f
-            val s = o.width + (maxOf(target, o.width * 1.12f) - o.width) * v
+            val clampedV = v.coerceIn(0f, 1f)
+            val elastic = if (clampedV < .14f) 1f - .08f * (1f - clampedV / .14f) else 1f + .07f * sin(clampedV * PI).toFloat()
+            val s = (o.width + (maxOf(target, o.width * 1.12f) - o.width) * v) * elastic
             val cx = left + w / 2f; val cy = top + h / 2f
             // The icon rides out with the pane and fades as it grows, so it hands over to the app instead of flashing.
             val a = (1f - v * 1.25f).coerceIn(0f, 1f)
@@ -175,7 +259,13 @@ internal fun Modifier.modLaunchMotion(): Modifier {
         val v = p.value
         if (v != 0f) {
             // Home sinks toward the icon that opened (and lands back out of it), not the middle of the screen.
-            val s = 1f - .06f * v
+            val s = 1f - (1f - FolioLiquid.GRID_SETTLE_SCALE) * v
+            scaleX = s; scaleY = s
+            val o = ModLaunch.origin
+            transformOrigin = if (o == Rect.Zero || size.width <= 0f) TransformOrigin.Center
+                else TransformOrigin((o.center.x / size.width).coerceIn(0f, 1f), (o.center.y / size.height).coerceIn(0f, 1f))
+        } else if (returnSettle.value < 0.999f) {
+            val s = returnSettle.value
             scaleX = s; scaleY = s
             val o = ModLaunch.origin
             transformOrigin = if (o == Rect.Zero || size.width <= 0f) TransformOrigin.Center
