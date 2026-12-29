@@ -133,18 +133,50 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
     val wide = config.fitsRegularHomeLayout()
     // The preview pane (0.7.0 gate): Full screen on a window 700 dp wide or more puts the open notification beside the list.
     val previewPane = rememberGateOpen(FeatureGate.NC_PREVIEW_PANE)
-    val shape = shadeShape(ncLayout, wide, config.screenWidthDp > config.screenHeightDp, config.screenWidthDp,
-        LocalHinge.current?.active == true || LocalShadeOverApps.current, current, showClock, previewPane)
+    val hingedOrOverApps = LocalHinge.current?.active == true || LocalShadeOverApps.current
+    fun shapeOf(target: ShadePanel) = shadeShape(ncLayout, wide, config.screenWidthDp > config.screenHeightDp, config.screenWidthDp, hingedOrOverApps, target, showClock, previewPane)
+    val initialPagerPage = if (current == ShadePanel.QUICK_SETTINGS) 1 else 0
+    val hPager = androidx.compose.foundation.pager.rememberPagerState(initialPage = initialPagerPage) { 2 }
+    val pagerReduceMotion = LocalReduceMotion.current
+    val baseShape = shapeOf(current)
+    val pagePanel = if (hPager.currentPage == 0) ShadePanel.NOTIFICATIONS else ShadePanel.QUICK_SETTINGS
+    val shape = if (baseShape == ShadeShape.BOTH) ShadeShape.BOTH else shapeOf(pagePanel)
+    if (shape != ShadeShape.BOTH) {
+        val targetPage = if (panel == ShadePanel.QUICK_SETTINGS) 1 else 0
+        var wasOpen by remember { mutableStateOf(open) }
+        LaunchedEffect(open, panel) {
+            if (open) {
+                val justOpened = !wasOpen
+                if (hPager.currentPage != targetPage && !hPager.isScrollInProgress) {
+                    if (justOpened || pagerReduceMotion) hPager.scrollToPage(targetPage)
+                    else hPager.animateScrollToPage(targetPage, animationSpec = FolioMotion.spring(FolioMotion.Quick))
+                }
+            }
+            wasOpen = open
+        }
+        var pagerSettled by remember { mutableStateOf(false) }
+        LaunchedEffect(hPager.settledPage) {
+            if (!pagerSettled) {
+                pagerSettled = true
+                return@LaunchedEffect
+            }
+            if (open) {
+                val settledPanel = if (hPager.settledPage == 0) ShadePanel.NOTIFICATIONS else ShadePanel.QUICK_SETTINGS
+                if (panel != settledPanel) onSwitchPanel?.invoke(settledPanel)
+            }
+        }
+    }
+    var setupKind by remember { mutableStateOf<NativeToggleKind?>(null) }
+    var overAppHoldOverlay by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+    LaunchedEffect(open) {
+        if (!open) {
+            setupKind = null
+            overAppHoldOverlay = null
+        }
+    }
     // A card or two cards leave Home visible, so the dim is lighter than for a panel that fills the screen.
     val dim = if (shape == ShadeShape.CARD || shape == ShadeShape.BOTH) .6f else 1f
-    // The switch between the panels is only drawn where one panel stands alone (two cards side by side already show both) and while its gate is open.
-    val switcher: ((ShadePanel) -> Unit)? = onSwitchPanel?.takeIf { shape != ShadeShape.BOTH && FeatureGate.PANEL_SWITCH.isOpen(LocalContext.current) }
-    // Where both panels stand alone at the top (any width: a phone, the open screen, a tablet), the switch is drawn once, at the top centre, and stays where it
-    // is while the two panels cross-fade under it. A card, a clock beside the list or a window too short for the extra row keeps its switch inside the panel.
-    val hingedOrOverApps = LocalHinge.current?.active == true || LocalShadeOverApps.current
-    fun shapeOf(panel: ShadePanel) = shadeShape(ncLayout, wide, config.screenWidthDp > config.screenHeightDp, config.screenWidthDp, hingedOrOverApps, panel, showClock, previewPane)
-    val hoistSwitch = switcher != null && config.screenHeightDp >= HOIST_SWITCH_MIN_HEIGHT_DP &&
-        shapeOf(ShadePanel.NOTIFICATIONS).let { it == ShadeShape.SINGLE_TOP || it == ShadeShape.SPLIT_CLOCK || it == ShadeShape.LIST_DETAIL } && shapeOf(ShadePanel.QUICK_SETTINGS) == ShadeShape.SINGLE_TOP
+    val rootContext = LocalContext.current
     // A card is as tall as its list, at most two thirds of the window; a panel that fills the window has no ceiling but the room it has.
     val cardListMax = (config.screenHeightDp * .62f).dp
 
@@ -184,63 +216,50 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
         }
     }
 
-    // Unfolded, Notification Center can be iPad-style: big clock on the left, notifications on the right (Full screen), a card under the
-    // corner it was pulled from (Card), or beside Control Center (Side by side); see shadeShape.
     val split = shape == ShadeShape.SPLIT_CLOCK
     // The preview pane: the list on the left and the open notification beside it, filling the window's height like the split does.
     val detail = shape == ShadeShape.LIST_DETAIL
-    val tall = split || detail
+    val activePanel = if (shape == ShadeShape.BOTH) current else pagePanel
     // Half folded, Control Center moves off the hinge like iPhone Duo's controls; Notification Center is a
     // scrolling list, which adapts by scrolling instead.
-    val hinge = LocalHinge.current?.takeIf { it.active && current == ShadePanel.QUICK_SETTINGS }
+    val hinge = LocalHinge.current?.takeIf { it.active && activePanel == ShadePanel.QUICK_SETTINGS }
     CompositionLocalProvider(LocalWindowHinge provides LocalHinge.current, LocalHinge provides hinge, LocalCcLook provides ccLook, LocalCcTone provides tone, LocalPanelPull provides pull) {
-    FoldAvoidingBox(Modifier.windowInsetsPadding(WindowInsets.folioSafeTop).navigationBarsPadding().padding(start = FolioSpace.LARGE.dp, end = FolioSpace.LARGE.dp, top = FolioSpace.XXL.dp, bottom = FolioSpace.MEDIUM.dp),
-        contentAlignment = when {
-            shape == ShadeShape.BOTH -> Alignment.TopCenter
-            // Notification Center is pulled from the top left and Control Center from the top right: each card sits under its own corner.
-            shape == ShadeShape.CARD -> if (current == ShadePanel.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd
-            split -> Alignment.TopEnd
-            current == ShadePanel.NOTIFICATIONS -> if (wide) Alignment.TopCenter else Alignment.TopStart
-            wide && ccCentered -> Alignment.TopCenter
-            wide && ccLeft -> Alignment.TopStart
-            else -> Alignment.TopEnd
-        }) {
-        // Notification Center uses the width; Control Center is a compact fixed grid (like iPad) so it isn't oversized.
-        // Beside the clock the list takes at most 60 percent of the width, so the clock (40 percent) is never drawn under it.
-        // A compact Control Center slides in from the side it sits on and back to it when it closes (the same progress runs both ways); in the
-        // middle, or without the compact panel, it grows from its corner as before. Reduce Motion keeps the corner's fade alone.
+    FoldAvoidingBox(
+        modifier = if (shape == ShadeShape.BOTH) Modifier.windowInsetsPadding(WindowInsets.folioSafeTop).navigationBarsPadding().padding(horizontal = FolioLiquid.CC_HORIZONTAL_PADDING.dp, vertical = FolioLiquid.NC_CLOCK_TOP.dp) else Modifier.fillMaxSize(),
+        contentAlignment = if (shape == ShadeShape.BOTH) Alignment.TopCenter else Alignment.TopStart,
+    ) {
         val slideReduce = LocalReduceMotion.current
         val slideRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val slideSign = (if (ccCentered) 0f else if (ccLeft) -1f else 1f) * (if (slideRtl) -1f else 1f)
-        val slideCompact = ccOptions.compact && wide && shape == ShadeShape.SINGLE_TOP && !slideReduce && slideSign != 0f
-        fun panelModifier(which: ShadePanel) = (if (split) Modifier.fillMaxWidth(.6f) else Modifier).widthIn(max = when {
-                split -> 540.dp
-                detail && which == ShadePanel.NOTIFICATIONS -> LIST_DETAIL_MAX_DP.dp
-                shape == ShadeShape.CARD && which == ShadePanel.NOTIFICATIONS -> 420.dp
-                shape == ShadeShape.BOTH -> 440.dp
-                which == ShadePanel.QUICK_SETTINGS && shape == ShadeShape.SINGLE_TOP -> if (ccOptions.compact && wide) CC_COMPACT_WIDTH_DP.dp else Dp.Infinity // Control Center fills the window; its grid sets its own width
+        fun panelModifier(which: ShadePanel): Modifier {
+            val whichShape = if (shape == ShadeShape.BOTH) ShadeShape.BOTH else shapeOf(which)
+            val whichSplit = whichShape == ShadeShape.SPLIT_CLOCK
+            val whichDetail = whichShape == ShadeShape.LIST_DETAIL
+            val whichTall = whichSplit || whichDetail
+            val slideCompact = ccOptions.compact && wide && whichShape == ShadeShape.SINGLE_TOP && !slideReduce && slideSign != 0f
+            return (if (whichSplit) Modifier.fillMaxWidth(.6f) else Modifier).widthIn(max = when {
+                whichSplit -> 540.dp
+                whichDetail && which == ShadePanel.NOTIFICATIONS -> LIST_DETAIL_MAX_DP.dp
+                whichShape == ShadeShape.CARD && which == ShadePanel.NOTIFICATIONS -> 420.dp
+                whichShape == ShadeShape.BOTH -> 440.dp
+                which == ShadePanel.QUICK_SETTINGS && whichShape == ShadeShape.SINGLE_TOP -> if (ccOptions.compact && wide) CC_COMPACT_WIDTH_DP.dp else Dp.Infinity
                 wide -> 460.dp
                 else -> 560.dp
             })
-            .then(if ((which == ShadePanel.NOTIFICATIONS && shape != ShadeShape.BOTH) || (which == ShadePanel.QUICK_SETTINGS && shape == ShadeShape.SINGLE_TOP && !(ccOptions.compact && wide))) Modifier.fillMaxWidth() else Modifier)
-            .then(if (tall) Modifier.fillMaxHeight() else Modifier)
+            .then(if ((which == ShadePanel.NOTIFICATIONS && whichShape != ShadeShape.BOTH) || (which == ShadePanel.QUICK_SETTINGS && whichShape == ShadeShape.SINGLE_TOP && !(ccOptions.compact && wide))) Modifier.fillMaxWidth() else Modifier)
+            .then(if (whichTall) Modifier.fillMaxHeight() else Modifier)
             // Taps on gaps inside the panel must not fall through to the scrim and close it. Control Center's own margins (beside and around the grid) are
-            // the exception: a tap there closes it, as a tap outside does; the grid and the page strip take their own taps (see ControlCenter).
+            // the exception: a tap there closes it, as a tap outside does; the grid takes its own taps (see ControlCenter).
             .pointerInput(which) { detectTapGestures(onTap = if (which == ShadePanel.QUICK_SETTINGS) ({ _: androidx.compose.ui.geometry.Offset -> closeBy(PanelClose.TAP_OUTSIDE) }) else null) }
-            // A swipe up that starts in Control Center's margins is the same swipe as one under it (it used to count as a tap there and close the panel from any page).
             .then(if (open) pullGesture else Modifier)
-            // Tellerium: Control Center grows out of the status pill when the pill opened it, and goes back into it.
             .then(if (which == ShadePanel.QUICK_SETTINGS) Modifier.onGloballyPositioned { ModCcOrigin.panel = it.boundsInWindow() } else Modifier)
             .graphicsLayer {
                 val p = progress()
                 val pulled = pull.offset
                 if (which == ShadePanel.NOTIFICATIONS) {
-                    // iOS: Notification Center slides down from the top edge and doesn't zoom; it's fully opaque
-                    // early so the list reads as one sheet moving, not a fade.
                     alpha = (OverlayBack.unpreviewed(p) * 1.6f).coerceAtMost(1f) * PanelPull.fade(pulled, size.height)
                     translationY = -lift * 3f * (1f - p) + pulled
                 } else {
-                    // Control Center grows out of the corner it was pulled from; it fades only as it closes, not in a back preview.
                     alpha = OverlayBack.unpreviewed(p) * PanelPull.fade(pulled, size.height)
                     if (slideCompact) {
                         translationX = slideSign * (size.width + 48.dp.toPx()) * (1f - p)
@@ -248,7 +267,6 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
                     } else {
                         val pill = ModCcOrigin.pill; val box = ModCcOrigin.panel
                         if (ccFromPill && pill != null && box != null && box.width > 0f && box.height > 0f) {
-                            // From the pill's size and place to the panel's, on the same spring; it fades in over the first part.
                             val start = (pill.width / box.width).coerceIn(.18f, .6f)
                             val sc = start + (1f - start) * p
                             scaleX = sc; scaleY = sc
@@ -256,53 +274,105 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
                             translationY = pulled
                             alpha = (OverlayBack.unpreviewed(p) * 1.5f).coerceIn(0f, 1f) * PanelPull.fade(pulled, size.height)
                         } else {
-                        translationY = -lift * (1f - p) + pulled
-                        scaleX = .92f + .08f * p; scaleY = scaleX
-                        transformOrigin = TransformOrigin(1f, 0f)
+                            translationY = -lift * (1f - p) + pulled
+                            scaleX = .92f + .08f * p; scaleY = scaleX
+                            transformOrigin = TransformOrigin(1f, 0f)
                         }
                     }
                 }
             }
-        if (split) {
+        }
+        val splitNotifications = shapeOf(ShadePanel.NOTIFICATIONS) == ShadeShape.SPLIT_CLOCK
+        if (splitNotifications && shape != ShadeShape.BOTH) {
             val clockLift = lift
-            SplitClock(Modifier.align(Alignment.CenterStart).fillMaxWidth(.4f).graphicsLayer {
-                val p = progress(); alpha = OverlayBack.unpreviewed(p) * PanelPull.fade(pull.offset, size.height); translationY = -clockLift * (1f - p) + pull.offset
+            SplitClock(Modifier.align(Alignment.CenterStart).fillMaxWidth(.4f).padding(start = FolioLiquid.CC_HORIZONTAL_PADDING.dp).graphicsLayer {
+                val p = progress()
+                val pageReveal = 1f - (hPager.currentPage + hPager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                alpha = OverlayBack.unpreviewed(p) * PanelPull.fade(pull.offset, size.height) * pageReveal
+                translationY = -clockLift * (1f - p) + pull.offset
             })
         }
         if (shape == ShadeShape.BOTH) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp, Alignment.CenterHorizontally)) {
             // Either pull opens both: Notification Center on the left and Control Center on the right, each with its own close button.
             NotificationCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.NOTIFICATIONS)), false, grouped, sections, listMax = cardListMax, onClose = { closeBy(PanelClose.FROM_PANEL) }, onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) }) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
-            ControlCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.QUICK_SETTINGS)), status, ccControls, onCcControls, ccSize, ccOptions, wide, onClose, focusModes, activeFocus, onFocus, panelOpen = open, pageBack = pageBack, ccLayout = ccLayout, onCcLayout = onCcLayout) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
+            ControlCenter(Modifier.weight(1f, fill = false).then(panelModifier(ShadePanel.QUICK_SETTINGS)), status, ccControls, onCcControls, ccSize, ccOptions, wide, onClose, focusModes, activeFocus, onFocus, panelOpen = open, pageBack = pageBack, ccLayout = ccLayout, onCcLayout = onCcLayout,
+                onNeedsSetup = { setupKind = it }, onOverAppHoldOverlay = { overAppHoldOverlay = it }) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
         }
         else {
-            // Moving between the panels is a plain cross-fade in place: the container always spans the width, and each panel sits where it sits when it
-            // is open on its own, so the outgoing panel does not jump to the incoming one's place. With the switch drawn once (hoistSwitch) it does not move.
-            fun alignFor(which: ShadePanel): Alignment = when {
-                shape == ShadeShape.CARD -> if (which == ShadePanel.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd
-                split -> Alignment.TopEnd
-                which == ShadePanel.NOTIFICATIONS -> if (wide) Alignment.TopCenter else Alignment.TopStart
-                wide && ccCentered -> Alignment.TopCenter
-                wide && ccLeft -> Alignment.TopStart
-                else -> Alignment.TopEnd
-            }
-            androidx.compose.animation.AnimatedContent(current, Modifier.fillMaxWidth().then(if (tall) Modifier.fillMaxHeight() else Modifier), transitionSpec = {
-                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200))
-                    .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)))
-                    .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() })
-            }, contentAlignment = Alignment.TopStart, label = "panel switch") { which ->
-                Box(Modifier.fillMaxWidth().then(if (tall) Modifier.fillMaxHeight() else Modifier), contentAlignment = alignFor(which)) {
-                    if (which == ShadePanel.NOTIFICATIONS) NotificationCenter(panelModifier(ShadePanel.NOTIFICATIONS), showClock && !split && shape != ShadeShape.CARD, grouped, sections,
-                        listMax = if (shape == ShadeShape.CARD) cardListMax else Dp.Infinity, onClose = { closeBy(PanelClose.FROM_PANEL) }, onSwitch = switcher.takeUnless { hoistSwitch }, reserveSwitchRow = hoistSwitch,
-                        detail = detail, onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) }) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
-                    else ControlCenter(panelModifier(ShadePanel.QUICK_SETTINGS), status, ccControls, onCcControls, ccSize, ccOptions, wide, onClose, focusModes, activeFocus, onFocus, panelOpen = open, pageBack = pageBack, ccLayout = ccLayout, onCcLayout = onCcLayout,
-                        onSwitch = switcher.takeUnless { hoistSwitch }, reserveSwitchRow = hoistSwitch) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
+            var ccEditing by remember { mutableStateOf(false) }
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = hPager,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = !ccEditing,
+                verticalAlignment = Alignment.Top,
+                key = { it },
+            ) { page ->
+                val which = if (page == 0) ShadePanel.NOTIFICATIONS else ShadePanel.QUICK_SETTINGS
+                val whichShape = shapeOf(which)
+                val whichSplit = whichShape == ShadeShape.SPLIT_CLOCK
+                val whichDetail = whichShape == ShadeShape.LIST_DETAIL
+                val pageAlign = when {
+                    whichShape == ShadeShape.CARD -> if (which == ShadePanel.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd
+                    whichSplit -> Alignment.TopEnd
+                    which == ShadePanel.NOTIFICATIONS -> if (wide) Alignment.TopCenter else Alignment.TopStart
+                    wide && ccCentered -> Alignment.TopCenter
+                    wide && ccLeft -> Alignment.TopStart
+                    else -> Alignment.TopEnd
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(which) { detectTapGestures { closeBy(PanelClose.TAP_OUTSIDE) } },
+                    contentAlignment = pageAlign,
+                ) {
+                    if (which == ShadePanel.NOTIFICATIONS) {
+                        NotificationCenter(
+                            panelModifier(ShadePanel.NOTIFICATIONS),
+                            showClock && !whichSplit && whichShape != ShadeShape.CARD,
+                            grouped,
+                            sections,
+                            listMax = if (whichShape == ShadeShape.CARD) cardListMax else Dp.Infinity,
+                            onClose = { closeBy(PanelClose.FROM_PANEL) },
+                            detail = whichDetail,
+                            onSystemQuickSettings = { onSystemPanel(ShadePanel.QUICK_SETTINGS) },
+                        ) { onSystemPanel(ShadePanel.NOTIFICATIONS) }
+                    } else {
+                        ControlCenter(
+                            panelModifier(ShadePanel.QUICK_SETTINGS),
+                            status,
+                            ccControls,
+                            onCcControls,
+                            ccSize,
+                            ccOptions,
+                            wide,
+                            onClose,
+                            focusModes,
+                            activeFocus,
+                            onFocus,
+                            panelOpen = open,
+                            pageBack = pageBack,
+                            ccLayout = ccLayout,
+                            onCcLayout = onCcLayout,
+                            onEditingChanged = { ccEditing = it },
+                            onNeedsSetup = { setupKind = it },
+                            onOverAppHoldOverlay = { overAppHoldOverlay = it },
+                        ) { onSystemPanel(ShadePanel.QUICK_SETTINGS) }
+                    }
                 }
             }
-            if (hoistSwitch) Box(Modifier.align(Alignment.TopCenter).graphicsLayer {
-                val p = progress(); alpha = (OverlayBack.unpreviewed(p) * 1.6f).coerceAtMost(1f) * PanelPull.fade(pull.offset, size.height); translationY = -lift * (1f - p) + pull.offset
-            }.semantics { isTraversalGroup = true; traversalIndex = -1f }) { PanelSwitch(current, switcher!!) }
         }
     }
+    overAppHoldOverlay?.invoke()
+    OverlayBackHandler(setupKind != null) { setupKind = null }
+    NativeToggleSetupPrompt(
+        kind = setupKind,
+        onDismiss = { setupKind = null },
+        onOpenSettings = { kind ->
+            setupKind = null
+            onClose()
+            ModQuickToggle.openSystemSettings(rootContext, kind)
+        },
+    )
     }
 }
 
@@ -310,7 +380,7 @@ internal fun TopPanels(panel: ShadePanel?, progress: () -> Float, status: Device
 // Notification Center
 
 @Composable
-private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: Boolean, sections: Boolean = false, listMax: Dp = Dp.Infinity, onClose: () -> Unit, onSwitch: ((ShadePanel) -> Unit)? = null, reserveSwitchRow: Boolean = false,
+private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: Boolean, sections: Boolean = false, listMax: Dp = Dp.Infinity, onClose: () -> Unit,
     detail: Boolean = false, onSystemQuickSettings: () -> Unit = {}, onSystem: () -> Unit) {
     val context = LocalContext.current
     val items by IslandListenerService.notifications.collectAsStateWithLifecycle()
@@ -332,17 +402,40 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
         .flatMap { (_, groups) -> groups.flatten() }.let { shown -> previewPick(shown, pickedKey) }
 
     // Keyboard for quick reply pushes the list up instead of covering it.
-    Column(modifier.windowInsetsPadding(WindowInsets.imeAnimationTarget).testTag("notification-center"), verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
-        if (onSwitch != null) PanelSwitch(ShadePanel.NOTIFICATIONS, onSwitch, Modifier.align(Alignment.CenterHorizontally))
-        // The switch is drawn once above both panels: this row keeps its place so the clock does not move up under it.
-        else if (reserveSwitchRow) Spacer(Modifier.height(PANEL_SWITCH_ROW_DP.dp))
-        if (showClock && !detail) Column(Modifier.fillMaxWidth().padding(top = FolioSpace.TINY.dp, bottom = FolioSpace.SMALL.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))), color = Color.White.copy(alpha = .9f), fontSize = FolioType.BODY.sp,
-                fontWeight = FontWeight.SemiBold)
-            Text(now.format(DateTimeFormatter.ofPattern(clock)), color = Color.White, fontSize = 76.sp, fontWeight = FontWeight.Bold,
-                lineHeight = 80.sp)
+    Column(
+        modifier
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(
+                start = FolioLiquid.CC_HORIZONTAL_PADDING.dp,
+                end = FolioLiquid.CC_HORIZONTAL_PADDING.dp,
+                top = FolioLiquid.NC_CLOCK_TOP.dp,
+                bottom = FolioLiquid.CC_BOTTOM_PADDING.dp,
+            )
+            .windowInsetsPadding(WindowInsets.imeAnimationTarget)
+            .testTag("notification-center"),
+    ) {
+        if (showClock && !detail) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+                Text(
+                    text = now.format(DateTimeFormatter.ofPattern(stringResource(R.string.eeee_mmmm_d))),
+                    color = Color.White.copy(alpha = 0.80f),
+                    fontSize = FolioLiquid.NC_DATE_SP.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = FolioType.CHIPS.sp,
+                )
+                Text(
+                    text = now.format(DateTimeFormatter.ofPattern(clock)),
+                    color = Color.White,
+                    fontSize = FolioLiquid.NC_TIME_SP.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = FolioLiquid.NC_TIME_LINE_SP.sp,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"), // english-only
+                )
+            }
+            Spacer(Modifier.height(FolioLiquid.NC_HEADER_GAP.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = FolioSpace.TINY.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // Beside a preview pane the window is wide, and the small clock leads the header in place of the 76 sp one above; when the
             // hoisted switch already sits in the top middle, keep the date under the time so it never crowds the switch pill.
             if (showClock && detail) Column(Modifier.weight(1f)) {
@@ -368,6 +461,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
                 }
             }
         }
+        Spacer(Modifier.height(FolioSpace.MEDIUM.dp))
         when {
             !hasAccess -> EmptyNote(stringResource(R.string.allow_notification_access_to_see_notific), stringResource(R.string.allow)) {
                 onClose(); runCatching { context.startActivity(IslandListenerService.accessSettingsIntent(context)) }
@@ -377,7 +471,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             else -> {
             val appRow: @Composable () -> Unit = {
             if (allGroups.size > 1 && LocalTintOptions.current.notificationAppRow) androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                contentPadding = PaddingValues(0.dp)) {
                 items(allGroups, key = { it.first().packageName }) { group ->
                     val first = group.first()
                     val selected = filterApp == first.packageName
@@ -402,7 +496,7 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             val pullConnection = rememberPanelPullConnection(LocalPanelPull.current, onClose)
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = listMax).edgeFade(listState)
                 .then(if (pullConnection != null) Modifier.nestedScroll(pullConnection) else Modifier), state = listState,
-                verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+                verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp), contentPadding = PaddingValues(bottom = 0.dp)) {
                 sectioned.forEach { (bucket, bucketGroups) ->
                   if (bucket == NotificationBucket.QUIET && !quietOpen) item("section-quiet") {
                     SectionLabel(stringResource(R.string.nc_section_quiet, bucketGroups.sumOf { it.size }),
@@ -447,7 +541,9 @@ private fun NotificationCenter(modifier: Modifier, showClock: Boolean, grouped: 
             if (detail) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
                 Column(Modifier.weight(LIST_DETAIL_LIST_SHARE).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) { appRow(); list() }
                 NotificationPreviewPane(picked, Modifier.weight(1f - LIST_DETAIL_LIST_SHARE).fillMaxHeight().padding(bottom = 12.dp), onClose)
-            } else { appRow(); list() }
+            } else Column(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(FolioSpace.MEDIUM.dp)) {
+                appRow(); list()
+            }
             }
         }
     }
@@ -948,8 +1044,13 @@ internal data class CcValue(val icon: ImageVector? = null, val caption: String? 
 @Composable
 private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames: List<String>, onControls: (List<String>) -> Unit,
     size: PanelSize, ccOptions: CcOptions, wide: Boolean, onClose: () -> Unit,
-    focusModes: List<FocusMode>, activeFocus: String?, onFocus: (String?) -> Unit, panelOpen: Boolean = true, pageBack: CcPageBack? = null, onSwitch: ((ShadePanel) -> Unit)? = null, reserveSwitchRow: Boolean = false, ccLayout: CcSavedLayout? = null, onCcLayout: (CcSavedLayout?) -> Unit = {}, onSystem: () -> Unit) {
+    focusModes: List<FocusMode>, activeFocus: String?, onFocus: (String?) -> Unit, panelOpen: Boolean = true, pageBack: CcPageBack? = null, ccLayout: CcSavedLayout? = null, onCcLayout: (CcSavedLayout?) -> Unit = {},
+    onEditingChanged: (Boolean) -> Unit = {},
+    onNeedsSetup: (NativeToggleKind) -> Unit = {},
+    onOverAppHoldOverlay: ((@Composable () -> Unit)?) -> Unit = {},
+    onSystem: () -> Unit) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { ModRadioState.ensureObserving(context) }
     // Every way out notes its reason in the bug-report trail first (see Diagnostics.panelClosed).
     val closeFor: (PanelClose) -> Unit = { why -> Diagnostics.panelClosed(ShadePanel.QUICK_SETTINGS, why); onClose() }
     val controls = remember { DeviceControls(context) }
@@ -989,7 +1090,10 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
         }
         Unit
     }
-    LaunchedEffect(edit.active) { history = CcEditHistory() }
+    LaunchedEffect(edit.active) {
+        history = CcEditHistory()
+        onEditingChanged(edit.active)
+    }
     val moveControl: (String, String) -> Unit = { moving, target -> changeControls(ccMoveControl(controlNames, moving, target)) }
     SafeBackHandler(edit.active) { edit.stop() }
     // Pages that would repeat the first are left out, Now Playing is a slim row while nothing plays and the battery ring stands apart from the dots (FeatureGate.CC_PAGES_DEDUPE).
@@ -1087,18 +1191,29 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
     // The panel keeps the columns it has outside the editor, so the pane must be wide enough for them at the touch size; if not, the editor stays one pane.
     val keepColumnsMin = { containerDp: Float, heightDp: Float? ->
         val cell = (size.cell + if (wide) 8.dp else 0.dp).value
-        val columns = controlCenterGrid(containerDp, heightDp, chosen.size, focusModes.isNotEmpty(), cell, FolioTouch.MIN.toFloat(), (FolioSpace.LARGE * 2).toFloat(), options.rail).columns
-        controlCenterMinPanelDp(columns, cell, FolioTouch.MIN.toFloat(), (FolioSpace.LARGE * 2).toFloat())
+        val columns = controlCenterGrid(containerDp, heightDp, chosen.size, focusModes.isNotEmpty(), cell, FolioTouch.MIN.toFloat(), (FolioLiquid.CC_HORIZONTAL_PADDING * 2).toFloat(), false).columns
+        controlCenterMinPanelDp(columns, cell, FolioTouch.MIN.toFloat(), (FolioLiquid.CC_HORIZONTAL_PADDING * 2).toFloat())
     }
     CcTwoPaneHost(modifier, edit.active && twoPaneGate, addFeed, keepColumnsMin) { twoPane, panelSize ->
-    BoxWithConstraints(panelSize.testTag("control-center").semantics { isTraversalGroup = true; traversalIndex = 0f }
-        .graphicsLayer { scaleX = fitNow; scaleY = fitNow; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f) }.onGloballyPositioned { panelBounds = it.boundsInWindow() }) {
+    BoxWithConstraints(
+        panelSize
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(
+                start = FolioLiquid.CC_HORIZONTAL_PADDING.dp,
+                end = FolioLiquid.CC_HORIZONTAL_PADDING.dp,
+                top = FolioLiquid.NC_CLOCK_TOP.dp,
+                bottom = FolioLiquid.CC_BOTTOM_PADDING.dp,
+            )
+            .testTag("control-center")
+            .semantics { isTraversalGroup = true; traversalIndex = 0f }
+            .graphicsLayer { scaleX = fitNow; scaleY = fitNow; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f) }
+            .onGloballyPositioned { panelBounds = it.boundsInWindow() },
+    ) {
         val sizeCell = size.cell + if (wide) 8.dp else 0.dp
         val tall = if (maxHeight == Dp.Infinity) null else maxHeight.value
-        // Fills the window: 4, 6 or 8 columns by the width, cells near the size chosen; the page strip at the edge on a wide panel, under the grid on a narrow one.
-        val gridFor = { minColumns: Int -> controlCenterGrid(maxWidth.value, tall, chosen.size, focusModes.isNotEmpty(), sizeCell.value, FolioTouch.MIN.toFloat(), (FolioSpace.LARGE * 2).toFloat(), options.rail, minColumns) }
-        // In the editor's two panes the panel keeps the columns it has outside the editor, so the layout being edited is the one that is saved, as long as the tiles stay at the touch size.
-        val keptColumns = twoPane?.let { controlCenterGrid(it.containerDp, tall, chosen.size, focusModes.isNotEmpty(), sizeCell.value, FolioTouch.MIN.toFloat(), (FolioSpace.LARGE * 2).toFloat(), options.rail).columns }
+        val gridFor = { minColumns: Int -> controlCenterGrid(maxWidth.value, tall, chosen.size, focusModes.isNotEmpty(), sizeCell.value, FolioTouch.MIN.toFloat(), 0f, false, minColumns) }
+        val keptColumns = twoPane?.let { controlCenterGrid(it.containerDp, tall, chosen.size, focusModes.isNotEmpty(), sizeCell.value, FolioTouch.MIN.toFloat(), (FolioLiquid.CC_HORIZONTAL_PADDING * 2).toFloat(), false).columns }
         val grid = keptColumns?.let(gridFor)?.takeIf { it.cellDp >= FolioTouch.MIN } ?: gridFor(4)
         val gap = grid.gapDp.dp
         val cols = grid.columns
@@ -1106,10 +1221,8 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
         fun span(n: Int): Dp = cell * n + gap * (n - 1)
         val gridWidth = span(cols)
         val focusOn = focusModes.isNotEmpty()
-        // What the header and the strip take; the rest is for the pages. Controls that do not fit go on another page, never into a scroll (PNL-1).
-        // The switch, drawn once above both panels, has a row of its own above this header (reserveSwitchRow), which the pages give up room for.
-        val chrome = FolioTouch.MIN.dp + gap + CC_PANEL_PAD_DP.dp * 2 + (if (grid.stripAtEdge || grid.stripInHeader) 0.dp else grid.stripDp.dp) +
-            (if (reserveSwitchRow) PANEL_SWITCH_ROW_DP.dp + gap else 0.dp)
+        // What the header and panel vertical margins take; controls stay clean without bottom/rail pagination bars.
+        val chrome = FolioTouch.MIN.dp + gap + (FolioLiquid.NC_CLOCK_TOP + FolioLiquid.CC_BOTTOM_PADDING).dp
         val pagesAvailable = if (maxHeight == Dp.Infinity) null else (maxHeight - chrome).coerceAtLeast(cell)
         // With the Media page switched off the sliders move onto a Controls page instead of vanishing (they are never behind a preference).
         val plan = remember(cols, cell, gap, pagesAvailable, chosen.size, focusOn, options.mediaPage) { ccPlanControls(cols, cell.value, gap.value, pagesAvailable?.value, chosen.size, focusOn, options.mediaPage) }
@@ -1269,55 +1382,85 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
         val volumeSlider: @Composable (Dp) -> Unit = { height -> volumeSliderAt(cell, height) }
         val sliders: @Composable (Dp) -> Unit = { height -> brightnessSlider(height); volumeSlider(height) }
 
-        // The cards a press and hold on a slider opens (CcHoldCard): the same control wider, with what a tap leaves out.
-        when (hold) {
-            CcHold.BRIGHTNESS -> {
-                val dark = (androidx.compose.ui.platform.LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-                CcHoldTall(if (controls.brightness < .35f) Icons.Rounded.BrightnessLow else Icons.Rounded.LightMode, stringResource(R.string.brightness), controls.brightness, onDismiss = { hold = null },
-                    onStart = { if (!android.provider.Settings.System.canWrite(context)) open(controls.writeSettingsIntent()) }, onHold = controls::holdBrightness,
-                    toggles = {
-                        if (controls.autoBrightnessKnown) CcHoldToggle(Icons.Rounded.BrightnessAuto, stringResource(R.string.cc_auto_brightness), stringResource(if (controls.brightnessAuto) R.string.state_on else R.string.state_off), controls.brightnessAuto) {
-                            if (!android.provider.Settings.System.canWrite(context)) open(controls.writeSettingsIntent()) else controls.setBrightnessAuto(!controls.brightnessAuto) }
-                        // Android keeps the system dark theme behind Settings, so this shows its state and opens Display settings.
-                        CcHoldToggle(Icons.Rounded.DarkMode, stringResource(R.string.cc_dark_theme), stringResource(if (dark) R.string.state_on else R.string.state_off), dark) { hold = null; open(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
-                    }) { controls.changeBrightness(it) }
+        OverlayBackHandler(hold != null) { hold = null }
+        val overAppsHold = LocalShadeOverApps.current
+        val renderHoldOverlay: @Composable (CcHold) -> Unit = { currentHold ->
+            when (currentHold) {
+                CcHold.BRIGHTNESS -> LiquidGlassBrightnessOverlay(
+                    brightness = controls.brightness,
+                    autoBrightness = controls.brightnessAuto,
+                    brightnessIcon = if (controls.brightness < .35f) Icons.Rounded.BrightnessLow else Icons.Rounded.LightMode,
+                    autoBrightnessIcon = Icons.Rounded.BrightnessAuto,
+                    onBrightnessChange = { controls.changeBrightness(it) },
+                    onToggleAutoBrightness = {
+                        if (!android.provider.Settings.System.canWrite(context)) {
+                            hold = null
+                            open(controls.writeSettingsIntent())
+                        } else {
+                            controls.setBrightnessAuto(!controls.brightnessAuto)
+                        }
+                    },
+                    onDismiss = { hold = null },
+                    onStart = {
+                        if (!android.provider.Settings.System.canWrite(context)) {
+                            hold = null
+                            open(controls.writeSettingsIntent())
+                        }
+                    },
+                    onHold = controls::holdBrightness,
+                    useDialogWindow = !overAppsHold,
+                )
+                CcHold.VOLUME -> LiquidGlassVolumeOverlay(
+                    mediaVolume = controls.volume,
+                    ringVolume = controls.ringVolume,
+                    alarmVolume = controls.alarmVolume,
+                    mediaIcon = when {
+                        controls.volume <= .01f -> Icons.AutoMirrored.Rounded.VolumeOff
+                        controls.volume < .5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                        else -> Icons.AutoMirrored.Rounded.VolumeUp
+                    },
+                    ringIcon = if (controls.ringVolume <= .01f) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications,
+                    alarmIcon = Icons.Rounded.Alarm,
+                    onMediaChange = { controls.changeVolume(it) },
+                    onRingChange = { controls.setStreamVolume(AudioManager.STREAM_RING, it) },
+                    onAlarmChange = { controls.setStreamVolume(AudioManager.STREAM_ALARM, it) },
+                    onDismiss = { hold = null },
+                    onHold = controls::holdVolume,
+                    useDialogWindow = !overAppsHold,
+                )
             }
-            CcHold.VOLUME -> CcHoldCard(stringResource(R.string.volume), onDismiss = { hold = null }) {
-                listOf(AudioManager.STREAM_MUSIC to R.string.cc_hold_media, AudioManager.STREAM_RING to R.string.cc_hold_ring, AudioManager.STREAM_ALARM to R.string.cc_hold_alarm).forEach { (stream, name) ->
-                    var level by remember(stream) { mutableStateOf(controls.streamFraction(stream)) }
-                    CcHoldSlider(if (level <= .01f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, stringResource(name), level) { v ->
-                        level = v
-                        if (stream == AudioManager.STREAM_MUSIC) controls.changeVolume(v) else controls.setStreamVolume(stream, v)
-                    }
-                }
-                CcHoldAction(stringResource(R.string.cc_hold_open_volume)) { hold = null; controls.showVolumePanel() }
+        }
+        if (overAppsHold) {
+            LaunchedEffect(hold) {
+                onOverAppHoldOverlay(hold?.let { active -> { renderHoldOverlay(active) } })
             }
-            null -> {}
+            DisposableEffect(Unit) {
+                onDispose { onOverAppHoldOverlay(null) }
+            }
+        } else {
+            hold?.let { renderHoldOverlay(it) }
         }
 
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         // Tellerium: the real switched-on state for Wi-Fi and mobile data, read as Control Center opens and after a tap.
         LaunchedEffect(Unit) { ModRadioState.refresh(context) }
+        val showToggleFeedback: (String) -> Unit = { msg -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show() }
         val connectivity = listOf(
-            // Mod: a tap toggles in place through the phone's own Quick Settings tile (ModQuickToggle); a hold, or no service, opens the picker.
-            ConnectivityItem(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), status.airplane, AccentOrange,
-                onLongClick = { open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }) {
-                if (!modToggle(context, ModShizuku.Radio.AIRPLANE) && !ModQuickToggle.toggle(ModQuickToggle.Tile.AIRPLANE) { open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }) open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
+            ConnectivityItem(Icons.Rounded.AirplanemodeActive, stringResource(R.string.airplane_mode_2), ModRadioState.airplaneOn ?: status.airplane, AccentOrange,
+                onLongClick = { closeFor(PanelClose.CONTROL); ModQuickToggle.openSystemSettings(context, NativeToggleKind.AIRPLANE) }) {
+                ModQuickToggle.performNativeToggle(context, NativeToggleKind.AIRPLANE, onNeedsSetup, showToggleFeedback)
             },
-            ConnectivityItem(Icons.Rounded.SignalCellularAlt, stringResource(R.string.cellular_data), !status.airplane && (ModRadioState.dataOn ?: ((status.cellularLevel ?: 0) > 0)), AccentGreen, status.carrierName,
-                onLongClick = { open(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) }) {
-                if (!modToggle(context, ModShizuku.Radio.MOBILE_DATA) && !ModQuickToggle.toggle(ModQuickToggle.Tile.MOBILE_DATA) { open(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) }) open(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+            ConnectivityItem(Icons.Rounded.SignalCellularAlt, stringResource(R.string.cellular_data), !(ModRadioState.airplaneOn ?: status.airplane) && (ModRadioState.dataOn ?: ((status.cellularLevel ?: 0) > 0)), AccentGreen, status.carrierName,
+                onLongClick = { closeFor(PanelClose.CONTROL); ModQuickToggle.openSystemSettings(context, NativeToggleKind.MOBILE_DATA) }) {
+                ModQuickToggle.performNativeToggle(context, NativeToggleKind.MOBILE_DATA, onNeedsSetup, showToggleFeedback)
             },
             ConnectivityItem(Icons.Rounded.Wifi, stringResource(R.string.wi_fi), ModRadioState.wifiOn ?: (status.wifiConnected && !status.airplane), AccentBlue, status.wifiName,
-                onLongClick = { open(Intent(Settings.Panel.ACTION_WIFI)) }) {
-                if (!modToggle(context, ModShizuku.Radio.WIFI) && !ModQuickToggle.toggle(ModQuickToggle.Tile.WIFI) { open(Intent(Settings.Panel.ACTION_WIFI)) }) open(Intent(Settings.Panel.ACTION_WIFI))
+                onLongClick = { closeFor(PanelClose.CONTROL); ModQuickToggle.openSystemSettings(context, NativeToggleKind.WIFI) }) {
+                ModQuickToggle.performNativeToggle(context, NativeToggleKind.WIFI, onNeedsSetup, showToggleFeedback)
             },
-            ConnectivityItem(Icons.Rounded.Bluetooth, stringResource(R.string.bluetooth), controls.bluetoothOn, AccentBlue,
-                onLongClick = { open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) {
-                if (modToggle(context, ModShizuku.Radio.BLUETOOTH)) return@ConnectivityItem
-                val panel = Intent("android.settings.panel.action.BLUETOOTH")
-                val target = if (panel.resolveActivity(context.packageManager) != null) panel else Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                open(target)
+            ConnectivityItem(Icons.Rounded.Bluetooth, stringResource(R.string.bluetooth), ModRadioState.bluetoothOn ?: controls.bluetoothOn, AccentBlue,
+                onLongClick = { closeFor(PanelClose.CONTROL); ModQuickToggle.openSystemSettings(context, NativeToggleKind.BLUETOOTH) }) {
+                ModQuickToggle.performNativeToggle(context, NativeToggleKind.BLUETOOTH, onNeedsSetup, showToggleFeedback)
             },
         )
         val playing: () -> Unit = { media?.let { closeFor(PanelClose.CONTROL); IslandListenerService.open(context, it) } }
@@ -1404,23 +1547,16 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
                                 Ios27LiquidControlCenter(
                                     status = status,
                                     controls = controls,
-                                    media = media,
                                     focusModes = focusModes,
                                     activeFocus = activeFocus,
                                     onFocus = onFocus,
-                                    gridWidth = liquidGridWidth,
-                                    cell = cell,
-                                    gap = gap,
                                     panelOpen = panelOpen,
-                                    onOpenMedia = playing,
-                                    onAudioOutput = { controls.showVolumePanel() },
                                     onOpenIntent = open,
                                     onOpenFirst = openFirst,
-                                    onToggleRadio = { shizuku, tile, fallback ->
-                                        if (!modToggle(context, shizuku) && (tile == null || !ModQuickToggle.toggle(tile) { open(fallback) })) open(fallback)
-                                    },
-                                    brightnessSlider = brightnessSliderAt,
-                                    volumeSlider = volumeSliderAt,
+                                    onBrightnessHold = { hold = CcHold.BRIGHTNESS },
+                                    onVolumeHold = { hold = CcHold.VOLUME },
+                                    onNeedsSetup = onNeedsSetup,
+                                    onOpenSettings = { kind -> closeFor(PanelClose.CONTROL); ModQuickToggle.openSystemSettings(context, kind) },
                                 )
                             }
                         } else if (slotMode) {
@@ -1570,148 +1706,83 @@ private fun ControlCenter(modifier: Modifier, status: DeviceStatus, controlNames
             }
         }
 
-        // The edge or bottom strip that moves between pages (tap), as on the iPad; a swipe across the panel does the same.
-        val strip: @Composable () -> Unit = {
-            val label: @Composable (CcPage) -> String = { page -> stringResource(when (page) { CcPage.CONTROLS -> R.string.cc_page_controls; CcPage.MEDIA -> R.string.cc_page_media; CcPage.CONNECTIVITY -> R.string.cc_page_connectivity }) }
-            val controlsPages = pages.count { it.page == CcPage.CONTROLS }
-            val items: @Composable () -> Unit = {
-                pages.forEachIndexed { index, spec ->
-                    val page = spec.page
-                    val selected = current == index
-                    val name = label(page)
-                    val description = stringResource(R.string.cc_page_of, name, index + 1, pages.size)
-                    // Minimal, as Apple draws them: a bare glyph, and only the page in view gets a soft round fill.
-                    val fill by androidx.compose.animation.core.animateFloatAsState(if (selected) .28f else 0f,
-                        if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180), label = "cc page fill")
-                    Box(Modifier.size(FolioTouch.MIN.dp).clip(CircleShape).background(Color.White.copy(alpha = fill))
-                        .clickable(role = androidx.compose.ui.semantics.Role.Tab) { goTo(index) }
-                        .semantics { contentDescription = description; this.selected = selected },
-                        contentAlignment = Alignment.Center) {
-                        // With more than one Controls page each says which it is, so the marks are never the same.
-                        if (page == CcPage.CONTROLS && controlsPages > 1) Text("${spec.index + 1}", color = if (selected) Color.White else Color.White.copy(alpha = .65f),
-                            fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.Bold)
-                        else Icon(when (page) { CcPage.CONTROLS -> Icons.Rounded.Favorite; CcPage.MEDIA -> Icons.Rounded.MusicNote; CcPage.CONNECTIVITY -> Icons.Rounded.SettingsInputAntenna },
-                            null, tint = if (selected) Color.White else Color.White.copy(alpha = .65f), modifier = Modifier.size((22 * ccIconScale(LocalDensity.current.fontScale)).dp))
-                    }
-                }
-            }
-            // A swipe up or down along the strip changes page too, as on the Duo: down goes to the next page and up goes back, the way the pages are laid out.
-            val stripPage by rememberUpdatedState(current)
-            val stripPages by rememberUpdatedState(pages.size)
-            val swipePages = Modifier.pointerInput(Unit) {
-                var travel = 0f
-                val threshold = 24.dp.toPx()
-                detectVerticalDragGestures(onDragStart = { travel = 0f }, onDragCancel = { travel = 0f },
-                    onDragEnd = {
-                        val target = ccStripSwipeTarget(stripPage, stripPages, travel, threshold)
-                        if (target != stripPage) goTo(target)
-                        travel = 0f
-                    }) { change, by -> change.consume(); travel += by }
-            }
-            if (grid.stripInHeader) Row(verticalAlignment = Alignment.CenterVertically) {
-                // Small dots, each a 32 by 48 dp target side by side (no gap between targets, so a tap near the edge cannot hit the wrong page): a short window has no row to spare for round buttons.
-                pages.forEachIndexed { index, spec ->
-                    val selected = current == index
-                    val description = stringResource(R.string.cc_page_of, label(spec.page), index + 1, pages.size)
-                    Box(Modifier.size(32.dp, FolioTouch.MIN.dp).clickable(role = androidx.compose.ui.semantics.Role.Tab) { goTo(index) }
-                        .semantics { contentDescription = description; this.selected = selected }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(if (selected) 10.dp else 8.dp).clip(CircleShape).background(if (selected) Color.White else Color.White.copy(alpha = .4f)))
-                    }
-                }
-            }
-            else if (grid.stripAtEdge) {
-                val roomy = (tall ?: 0f) >= 560f
-                val railGap = FolioSpace.SMALL.dp
-                // As beside the grid on the iPhone and the Duo: the battery first, then the pages. Only where the column has the height for it.
-                val ring = (tall ?: Float.MAX_VALUE) >= 360f
-                // Under the ring, the connection marks the Duo's rail shows (Wi-Fi, then cellular), when the column is tall enough for them and
-                // every page button as well, at the text size the person uses (their words grow with it).
-                val marks = ring && (tall ?: Float.MAX_VALUE) >= 520f && (tall == null ||
-                    ccRailShowsReadouts(tall - 2 * CC_PANEL_PAD_DP, pages.size, railGap.value, dedupe, LocalDensity.current.fontScale))
-                // Tall enough: the status stays at the top and the page icons stand in the middle of the grid's height, as Apple places them.
-                val railHeight = if (roomy) pageHeight + FolioTouch.MIN.dp + gap + (if (reserveSwitchRow) PANEL_SWITCH_ROW_DP.dp + gap else 0.dp) else 0.dp
-                // The page icons are measured against the status above them and never stand higher than its bottom and a gap (the middle of a
-                // rail on the Fold's inner screen put the first page under the cellular mark and against the Wi-Fi name).
-                androidx.compose.ui.layout.Layout(content = {
-                    Column(verticalArrangement = Arrangement.spacedBy(railGap), horizontalAlignment = Alignment.CenterHorizontally) {
-                        // A gap on top of the strip's own keeps the ring from reading as the first page dot.
-                        if (ring) Box(if (dedupe) Modifier.padding(bottom = CC_BATTERY_APART_DP.dp) else Modifier) { BatteryRing(status) }
-                        if (marks) RailReadouts(status)
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(if (roomy) FolioSpace.TINY.dp else railGap), horizontalAlignment = Alignment.CenterHorizontally) { items() }
-                }, modifier = swipePages.heightIn(min = railHeight)) { measurables, constraints ->
-                    val free = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-                    val statusPlaced = measurables[0].measure(free)
-                    val pagesPlaced = measurables[1].measure(free)
-                    val pagesTop = kotlin.math.ceil(ccRailPagesTop(constraints.minHeight.toFloat(), statusPlaced.height.toFloat(), pagesPlaced.height.toFloat(),
-                        railGap.toPx(), roomy)).toInt()
-                    val width = maxOf(statusPlaced.width, pagesPlaced.width).coerceIn(constraints.minWidth, constraints.maxWidth)
-                    layout(width, maxOf(constraints.minHeight, pagesTop + pagesPlaced.height)) {
-                        statusPlaced.place((width - statusPlaced.width) / 2, 0)
-                        pagesPlaced.place((width - pagesPlaced.width) / 2, pagesTop)
-                    }
-                }
-            }
-            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp, Alignment.CenterHorizontally)) { items() }
-        }
-
         ProvideJiggle(edit) {
-        Box(Modifier.fillMaxWidth().padding(vertical = CC_PANEL_PAD_DP.dp).graphicsLayer { translationY = pull.offset; alpha = PanelPull.fade(pull.offset, this.size.height) }
-            .semantics { dismiss(closeLabel) { closeFor(PanelClose.ACCESSIBILITY); true } }, contentAlignment = Alignment.TopCenter) {
-            Row(Modifier.padding(horizontal = FolioSpace.LARGE.dp), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
-                // The grid takes the taps that land between its controls, so only the margins around it close the panel.
-                Column(Modifier.width(maxOf(gridWidth, if (grid.stripInHeader) ccHeaderMinWidth(pages.size).dp else 0.dp)).pointerInput(Unit) { detectTapGestures() }, verticalArrangement = Arrangement.spacedBy(gap)) {
-                    if (reserveSwitchRow) Spacer(Modifier.height(PANEL_SWITCH_ROW_DP.dp))
-                    // iOS 18 header: edit on the left, power on the right.
+        if (LocalCcLook.current == CcLook.LIQUID && !edit.active) {
+            val liquidPullConnection = rememberPanelPullConnection(LocalPanelPull.current) { closeFor(PanelClose.SWIPE_UP) }
+            val liquidMaxGrid = (FolioLiquid.CC_TILE_CIRCLE * 4 + FolioLiquid.CC_GUTTER * 3 + FolioSpace.HUGE * 2).dp
+            val liquidPanelWidth = minOf(maxWidth, liquidMaxGrid)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = pull.offset
+                        alpha = PanelPull.fade(pull.offset, this.size.height)
+                    }
+                    .semantics { dismiss(closeLabel) { closeFor(PanelClose.ACCESSIBILITY); true } },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(liquidPanelWidth)
+                        .verticalScroll(rememberScrollState())
+                        .then(if (liquidPullConnection != null) Modifier.nestedScroll(liquidPullConnection) else Modifier)
+                        .pointerInput(Unit) { detectTapGestures() },
+                    verticalArrangement = Arrangement.spacedBy(FolioLiquid.CC_GUTTER.dp),
+                ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (edit.active) {
-                            PanelPill(stringResource(R.string.done)) { edit.stop() }
-                            if (galleryItems.isNotEmpty() && twoPane == null) { Spacer(Modifier.width(gap)); GlassIconButton(Icons.Rounded.Add, stringResource(R.string.add_a_control)) { galleryOpen = true } }
-                            if (history.canUndo) { Spacer(Modifier.width(gap)); GlassIconButton(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) { undoEdit() } }
-                        }
-                        else if (pages.getOrNull(current)?.page == CcPage.CONTROLS) GlassIconButton(Icons.Rounded.Add, stringResource(R.string.edit_controls)) { edit.start() }
+                        GlassIconButton(Icons.Rounded.Add, stringResource(R.string.edit_controls)) { edit.start() }
                         Spacer(Modifier.weight(1f))
-                        // The switch to Notification Center stands in the middle of the header while there is room beside the edit and power buttons.
-                        if (onSwitch != null && !grid.stripInHeader && gridWidth >= CC_SWITCH_BUTTON_MIN_GRID_DP.dp) { PanelSwitch(ShadePanel.QUICK_SETTINGS, onSwitch, compact = gridWidth < CC_SWITCH_PILL_MIN_GRID_DP.dp); Spacer(Modifier.weight(1f)) }
-                        if (grid.stripInHeader) { strip(); Spacer(Modifier.weight(1f)) }
-                        // A button for the way out, for anyone who does not know the swipe (a short, narrow window has no room for it: the swipe and a tap outside close there).
-                        else GlassIconButton(Icons.Rounded.KeyboardArrowUp, closeLabel) { closeFor(PanelClose.CLOSE_BUTTON) }
+                        GlassIconButton(Icons.Rounded.KeyboardArrowUp, closeLabel) { closeFor(PanelClose.CLOSE_BUTTON) }
                         GlassIconButton(Icons.Rounded.PowerSettingsNew, stringResource(R.string.power_menu)) {
                             closeFor(PanelClose.CONTROL); if (!SystemShadeAccessibilityService.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)) onSystem()
                         }
                     }
-                    // Pages are stacked and the next one comes down with a swipe down (reverseLayout: the first page is anchored, so a swipe up past it closes the panel), as the pages beside the grid read on the Duo. The settle is Folio's Sheet spring
-                    // (a snap with Reduce Motion), and each page fades and shrinks a little as it leaves, read while drawing from where the finger has taken it.
-                    androidx.compose.foundation.pager.VerticalPager(pager, Modifier.fillMaxWidth().height(pageHeight)
-                        // The pages travel with the finger and leave through the bottom of the screen, as Apple's do, instead of being cut off at the
-                        // controls' own edge: the pager is laid out as tall as the room under the header, while the panel still reports the controls' height.
-                        .layout { measurable, constraints ->
-                            val shown = constraints.maxHeight
-                            val tall = maxOf(shown, pagesAvailable?.roundToPx() ?: shown)
-                            val placeable = measurable.measure(constraints.copy(minHeight = tall, maxHeight = tall))
-                            layout(placeable.width, shown) { placeable.place(0, 0) }
-                        }.nestedScroll(swipeConnection), pageSpacing = gap, horizontalAlignment = Alignment.Start, userScrollEnabled = true,
-                        flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(pager,
-                            // A page is the whole panel tall, so the usual halfway rule asked for a drag across half the screen: a fifth of it is enough to turn the page, and a short swipe springs back.
-                            snapPositionalThreshold = CC_PAGE_TURN,
-                            snapAnimationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Sheet))) { index ->
-                        // The pager is laid out taller than the controls (see above), so a tap under them lands on it, and the grid's own
-                        // handler swallows taps: a tap below the controls closes the panel here, as it did before the pages ran to the screen's edge.
-                        val shownPx = with(LocalDensity.current) { pageHeight.toPx() }
-                        Box(Modifier.fillMaxSize().graphicsLayer {
-                            // A page at rest is exactly 1 (a hair of float residue after a layout change made it .9999 and drew the page through an
-                            // offscreen layer, which cut off everything drawn past its edge: the resize handles of the last column in edit mode).
-                            val away = kotlin.math.abs((pager.currentPage - index) + pager.currentPageOffsetFraction).coerceIn(0f, 1f).let { if (it < .005f) 0f else it }
-                            // The page slides with the finger (the pager does that) and thins out as it leaves, so the one coming in reads as the one in front.
-                            alpha = ccPageAlpha(away)
-                            if (!reduceMotion) { val scale = 1f - CC_PAGE_SHRINK * away; scaleX = scale; scaleY = scale }
-                        }.pointerInput(shownPx) { detectTapGestures { at -> if (at.y > shownPx) closeFor(PanelClose.TAP_BELOW) } },
-                            contentAlignment = Alignment.TopStart) { pageContent(pages[firstIndex - index]) }
-                    }
-                    if (!grid.stripAtEdge && !grid.stripInHeader && pages.size > 1) strip()
+                    Ios27LiquidControlCenter(
+                        status = status,
+                        controls = controls,
+                        focusModes = focusModes,
+                        activeFocus = activeFocus,
+                        onFocus = onFocus,
+                        panelOpen = panelOpen,
+                        onOpenIntent = open,
+                        onOpenFirst = openFirst,
+                        onBrightnessHold = { hold = CcHold.BRIGHTNESS },
+                        onVolumeHold = { hold = CcHold.VOLUME },
+                        onNeedsSetup = onNeedsSetup,
+                        onOpenSettings = { kind -> closeFor(PanelClose.CONTROL); ModQuickToggle.openSystemSettings(context, kind) },
+                    )
                 }
-                if (grid.stripAtEdge) Box(Modifier.pointerInput(Unit) { detectTapGestures() }) { strip() }
             }
+        } else {
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = pull.offset; alpha = PanelPull.fade(pull.offset, this.size.height) }
+            .semantics { dismiss(closeLabel) { closeFor(PanelClose.ACCESSIBILITY); true } }, contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.width(gridWidth).pointerInput(Unit) { detectTapGestures() }, verticalArrangement = Arrangement.spacedBy(gap)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (edit.active) {
+                        PanelPill(stringResource(R.string.done)) { edit.stop() }
+                        if (galleryItems.isNotEmpty() && twoPane == null) { Spacer(Modifier.width(gap)); GlassIconButton(Icons.Rounded.Add, stringResource(R.string.add_a_control)) { galleryOpen = true } }
+                        if (history.canUndo) { Spacer(Modifier.width(gap)); GlassIconButton(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) { undoEdit() } }
+                    }
+                    else if (pages.getOrNull(current)?.page == CcPage.CONTROLS) GlassIconButton(Icons.Rounded.Add, stringResource(R.string.edit_controls)) { edit.start() }
+                    Spacer(Modifier.weight(1f))
+                    GlassIconButton(Icons.Rounded.KeyboardArrowUp, closeLabel) { closeFor(PanelClose.CLOSE_BUTTON) }
+                    GlassIconButton(Icons.Rounded.PowerSettingsNew, stringResource(R.string.power_menu)) {
+                        closeFor(PanelClose.CONTROL); if (!SystemShadeAccessibilityService.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)) onSystem()
+                    }
+                }
+                androidx.compose.foundation.pager.VerticalPager(pager, Modifier.fillMaxWidth().height(pageHeight)
+                    .nestedScroll(swipeConnection), pageSpacing = gap, horizontalAlignment = Alignment.Start, userScrollEnabled = true,
+                    flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(pager,
+                        snapPositionalThreshold = CC_PAGE_TURN,
+                        snapAnimationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else FolioMotion.spring(FolioMotion.Sheet))) { index ->
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        val away = kotlin.math.abs((pager.currentPage - index) + pager.currentPageOffsetFraction).coerceIn(0f, 1f).let { if (it < .005f) 0f else it }
+                        alpha = ccPageAlpha(away)
+                        if (!reduceMotion) { val scale = 1f - CC_PAGE_SHRINK * away; scaleX = scale; scaleY = scale }
+                    }, contentAlignment = Alignment.TopStart) { pageContent(pages[firstIndex - index]) }
+                }
+            }
+        }
         }
         }
     }
@@ -2442,8 +2513,12 @@ internal class DeviceControls(private val context: Context) {
     // Both sliders follow the phone while the panel is up (SystemLevels.kt): the side keys, the system volume panel, a mute,
     // automatic brightness. The volume slider is the music stream. A held slider ignores outside changes until release.
     private val volumeLevel = LiveLevel(0f)
+    private val ringLevel = LiveLevel(0f)
+    private val alarmLevel = LiveLevel(0f)
     private val brightnessLevel = LiveLevel(.5f)
     val volume get() = volumeLevel.value
+    val ringVolume get() = ringLevel.value
+    val alarmVolume get() = alarmLevel.value
     val brightness get() = brightnessLevel.value
     /** Whether the phone sets the brightness by itself, and whether it says (the setting is missing on some). Follows the system, like the sliders. */
     var brightnessAuto by mutableStateOf(false); private set
@@ -2507,6 +2582,8 @@ internal class DeviceControls(private val context: Context) {
 
     private val levels = SystemLevels(context) { reading ->
         volumeLevel.fromOutside(reading.volume)
+        ringLevel.fromOutside(reading.ringVolume)
+        alarmLevel.fromOutside(reading.alarmVolume)
         brightnessLevel.fromOutside(reading.brightness)
         applyMode(reading)
         readValues()
@@ -2514,7 +2591,13 @@ internal class DeviceControls(private val context: Context) {
 
     fun start() {
         runCatching { camera.registerTorchCallback(torchCallback, null) }
-        levels.read().let { volumeLevel.fromOutside(it.volume); brightnessLevel.fromOutside(it.brightness); applyMode(it) }
+        levels.read().let {
+            volumeLevel.fromOutside(it.volume)
+            ringLevel.fromOutside(it.ringVolume)
+            alarmLevel.fromOutside(it.alarmVolume)
+            brightnessLevel.fromOutside(it.brightness)
+            applyMode(it)
+        }
         levels.start()
         rotationLocked = runCatching { Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION) == 0 }.getOrDefault(false)
         dndOn = notifications.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL
@@ -2527,7 +2610,18 @@ internal class DeviceControls(private val context: Context) {
     fun stop() { levels.stop(); runCatching { camera.unregisterTorchCallback(torchCallback) } }
 
     /** A finger went down on, or came up from, a slider. On release the latest outside change lands, then the real value is read. */
-    fun holdVolume(down: Boolean) { if (down) volumeLevel.hold() else { volumeLevel.release(); levels.requestRefresh() } }
+    fun holdVolume(down: Boolean) {
+        if (down) {
+            volumeLevel.hold()
+            ringLevel.hold()
+            alarmLevel.hold()
+        } else {
+            volumeLevel.release()
+            ringLevel.release()
+            alarmLevel.release()
+            levels.requestRefresh()
+        }
+    }
     fun holdBrightness(down: Boolean) { if (down) brightnessLevel.hold() else { brightnessLevel.release(); levels.requestRefresh() } }
 
     /** A stream's volume as 0 to 1 (Ring and Alarm as well as Media, for the volume card). */
@@ -2538,8 +2632,16 @@ internal class DeviceControls(private val context: Context) {
 
     /** Sets a stream other than Media; Android may refuse Ring while Do Not Disturb is on, which is left as it was. */
     fun setStreamVolume(stream: Int, value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
         val max = audio.getStreamMaxVolume(stream); val min = audio.getStreamMinVolume(stream)
-        runCatching { audio.setStreamVolume(stream, volumeStep(value, min, max), 0) }
+        runCatching {
+            audio.setStreamVolume(stream, volumeStep(clamped, min, max), 0)
+            when (stream) {
+                AudioManager.STREAM_MUSIC -> volumeLevel.fromUser(clamped)
+                AudioManager.STREAM_RING -> ringLevel.fromUser(clamped)
+                AudioManager.STREAM_ALARM -> alarmLevel.fromUser(clamped)
+            }
+        }
     }
 
     /** Shows Android's own volume panel. */

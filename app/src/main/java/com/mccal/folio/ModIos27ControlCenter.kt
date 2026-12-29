@@ -4,30 +4,71 @@ import android.content.Context
 import android.content.Intent
 import android.provider.MediaStore
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BrightnessLow
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -44,412 +85,427 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /*
- * Tellerium iOS 27 Control Center layout (Liquid Glass look):
- * - Top block:
- *   - Left column: stacked Wi-Fi, Mobile Data, Bluetooth, and Quick Share capsule pills.
- *   - Right column: Not Playing media card (with top-right cast/output icon + transport row) over
- *     Brightness & Volume capsule sliders + slim right-edge floating mini-icons (heart, music, output).
- * - Middle row: 4 circular glass buttons (QR/Scanner, Flashlight, Rotation Lock, Music Recognition).
- * - Bottom 2-column grid (3 rows): Focus, Low Power Mode, Personal Hotspot, Airplane Mode,
- *   Screen Recording, and Screen Mirroring with state subtitles and subtle chevrons.
+ * iOS 27 Liquid Glass 4-column Control Center grid:
+ * - Calibrated for 360.dp compact width (16.dp horizontal padding, 12.dp gutter):
+ *   - 1x1 circles: ~73.dp
+ *   - 2x1 capsules: ~158.dp x 68.dp
+ *   - 1x2 vertical sliders: ~73.dp x 158.dp
+ * - Uses ONE shared backdrop blur behind the panel (no per-tile stacked live blurs for 120Hz performance),
+ *   1.dp specular rim gradient, concentric inner badges, and spring press physics (scale 0.94).
+ * - Top block: 2x2 Connectivity circles (Wi-Fi, Mobile Data, Bluetooth, Airplane) beside Brightness & Volume 1x2 sliders.
+ * - Middle row: 4 circular toggles (Flashlight, Auto-Rotate, QR Scanner, Music Recognition).
+ * - Bottom 2-column capsule rows: Focus, Low Power Mode, Personal Hotspot, Quick Share, Screen Recording, Screen Mirroring.
  */
 
-private val LiquidPillFillOff = FolioColors.LiquidPillOff.copy(alpha = .56f)
-private val LiquidRailFill = FolioColors.LiquidRailSurface.copy(alpha = .64f)
-private val LiquidPillBorder = Brush.linearGradient(
-    listOf(
-        FolioColors.LiquidGlassRimWarm.copy(alpha = .76f),
-        Color.White.copy(alpha = .24f),
-        FolioColors.LiquidGlassRimCool.copy(alpha = .52f),
-    )
-)
-
 internal fun ios27LiquidHeight(gridWidthDp: Float, cellDp: Float, gapDp: Float): Float {
-    val pillHeight = (cellDp * .72f).coerceIn(48f, 58f)
-    val leftStackHeight = pillHeight * 4f + gapDp * 3f
-    val circleSize = ((gridWidthDp - gapDp * 3f) / 4f).coerceIn(50f, 66f)
-    val middleRowHeight = circleSize + 4f
-    val bottomPillH = (cellDp * .72f).coerceIn(48f, 58f)
-    val bottomGridHeight = bottomPillH * 3f + gapDp * 2f
-    val sectionGap = gapDp + 2f
-    return leftStackHeight + sectionGap + middleRowHeight + sectionGap + bottomGridHeight
+    val circle = ((gridWidthDp - gapDp * 3f) / 4f).coerceAtLeast(FolioTouch.MIN.toFloat())
+    val sliderHeight = circle * 2f + gapDp
+    val capsuleHeight = (circle * (FolioLiquid.CC_CAPSULE_HEIGHT.toFloat() / FolioLiquid.CC_TILE_CIRCLE.toFloat()))
+        .coerceIn(FolioLiquid.CC_CAPSULE_HEIGHT.toFloat() * 0.85f, FolioLiquid.CC_CAPSULE_HEIGHT.toFloat() * 1.12f)
+    return sliderHeight + gapDp + circle + gapDp + capsuleHeight * 3f + gapDp * 2f
 }
 
 @Composable
 internal fun Ios27LiquidControlCenter(
     status: DeviceStatus,
     controls: DeviceControls,
-    media: IslandActivity.Media?,
     focusModes: List<FocusMode>,
     activeFocus: String?,
     onFocus: (String?) -> Unit,
-    gridWidth: Dp,
-    cell: Dp,
-    gap: Dp,
     panelOpen: Boolean,
-    onOpenMedia: () -> Unit,
-    onAudioOutput: () -> Unit,
     onOpenIntent: (Intent) -> Unit,
     onOpenFirst: (Int, List<Intent>) -> Unit,
-    onToggleRadio: (ModShizuku.Radio, ModQuickToggle.Tile?, Intent) -> Unit,
-    brightnessSlider: @Composable (Dp, Dp) -> Unit,
-    volumeSlider: @Composable (Dp, Dp) -> Unit,
+    onBrightnessHold: () -> Unit,
+    onVolumeHold: () -> Unit,
+    onNeedsSetup: (NativeToggleKind) -> Unit,
+    onOpenSettings: ((NativeToggleKind) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var focusOpen by remember { mutableStateOf(false) }
-    var favorited by remember { mutableStateOf(false) }
+    val openToggleSettings: (NativeToggleKind) -> Unit = { kind ->
+        onOpenSettings?.invoke(kind) ?: ModQuickToggle.openSystemSettings(context, kind)
+    }
+
+    LaunchedEffect(Unit) {
+        ModRadioState.ensureObserving(context)
+    }
 
     val wifiOn = ModRadioState.wifiOn ?: (status.wifiConnected && !status.airplane)
-    val dataOn = !status.airplane && (ModRadioState.dataOn ?: ((status.cellularLevel ?: 0) > 0))
-    val bluetoothOn = controls.bluetoothOn
+    val dataOn = !(ModRadioState.airplaneOn ?: status.airplane) &&
+        (ModRadioState.dataOn ?: ((status.cellularLevel ?: 0) > 0))
+    val bluetoothOn = ModRadioState.bluetoothOn ?: controls.bluetoothOn
+    val airplaneOn = ModRadioState.airplaneOn ?: status.airplane
+    val hotspotOn = ModRadioState.hotspotOn ?: false
+    val lowPowerOn = ModRadioState.lowPowerOn ?: controls.powerSaveOn
+    val flashlightOn = ModRadioState.flashlightOn || controls.torchOn
+    val autoRotateOn = ModRadioState.autoRotateOn
+    val dndOn = ModRadioState.dndOn || controls.dndOn
     val currentFocus = focusModes.firstOrNull { it.id == activeFocus }
 
-    val pillHeight = (cell.value * .72f).coerceIn(48f, 58f).dp
-    val leftStackHeight = pillHeight * 4 + gap * 3
-    val mediaHeight = ((leftStackHeight - gap) / 2f).coerceAtLeast(108.dp)
-    val slidersHeight = (leftStackHeight - mediaHeight - gap).coerceAtLeast(cell * 1.35f)
-    val columnWidth = (gridWidth - gap) / 2
-    val railWidth = 22.dp
-    val sliderGap = (gap * .75f).coerceAtLeast(6.dp)
-    val circleSize = ((gridWidth.value - gap.value * 3f) / 4f).coerceIn(50f, 66f).dp
+    val showFeedback: (String) -> Unit = { msg ->
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
 
-    val wifiIntent = Intent(Settings.Panel.ACTION_WIFI)
-    val dataIntent = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-    val btIntent = Intent("android.settings.panel.action.BLUETOOTH").takeIf {
-        it.resolveActivity(context.packageManager) != null
-    } ?: Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-    val airplaneIntent = Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
-    val hotspotIntent = Intent("android.settings.TETHER_SETTINGS").takeIf {
-        it.resolveActivity(context.packageManager) != null
-    } ?: Intent(Settings.ACTION_WIRELESS_SETTINGS)
-
-    Column(
-        modifier = Modifier.width(gridWidth).testTag("ios27-cc"),
-        verticalArrangement = Arrangement.spacedBy(gap + 2.dp),
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ios27-cc"),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        // Top block: Left 4 stacked connectivity pills + Right media card & capsule sliders + mini-icon rail.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalAlignment = Alignment.Top,
+        val gutter = if (maxWidth < FolioLiquid.CC_HOLD_CARD_WIDTH.dp) FolioSpace.SMALL.dp else FolioLiquid.CC_GUTTER.dp
+        val maxGridWidth = (FolioLiquid.CC_TILE_CIRCLE * 4 + FolioLiquid.CC_GUTTER * 3 + FolioSpace.HUGE * 2).dp
+        val gridWidth = minOf(maxWidth, maxGridWidth)
+        val circleSize = ((gridWidth - gutter * 3f) / 4f).coerceAtLeast(FolioTouch.MIN.dp)
+        val twoColWidth = circleSize * 2f + gutter
+        val sliderHeight = circleSize * 2f + gutter
+        val capsuleHeight = (circleSize * (FolioLiquid.CC_CAPSULE_HEIGHT.toFloat() / FolioLiquid.CC_TILE_CIRCLE.toFloat()))
+            .coerceIn(FolioLiquid.CC_CAPSULE_HEIGHT.dp * 0.85f, FolioLiquid.CC_CAPSULE_HEIGHT.dp * 1.12f)
+
+        Column(
+            modifier = Modifier.width(gridWidth),
+            verticalArrangement = Arrangement.spacedBy(gutter),
         ) {
-            Column(
-                modifier = Modifier.width(columnWidth),
-                verticalArrangement = Arrangement.spacedBy(gap),
+            // Top 4-column block: Left 2x2 Connectivity circles + Right Brightness & Volume 1x2 vertical capsules.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gutter),
+                verticalAlignment = Alignment.Top,
             ) {
-                LiquidCcPill(
-                    icon = Icons.Rounded.Wifi,
-                    label = stringResource(R.string.wi_fi),
-                    detail = status.wifiName?.takeIf { wifiOn }
-                        ?: stringResource(if (wifiOn) R.string.cc_connected else R.string.cc_not_connected),
-                    on = wifiOn,
-                    accent = FolioColors.IosBlue,
-                    height = pillHeight,
-                    modifier = Modifier.ccLiquidEnter(0, panelOpen),
-                    onLongClick = { onOpenIntent(wifiIntent) },
-                ) { onToggleRadio(ModShizuku.Radio.WIFI, ModQuickToggle.Tile.WIFI, wifiIntent) }
-
-                LiquidCcPill(
-                    icon = Icons.Rounded.SignalCellularAlt,
-                    label = stringResource(R.string.cc_mobile_data),
-                    detail = status.carrierName?.takeIf { dataOn }
-                        ?: stringResource(if (dataOn) R.string.cc_connected else R.string.state_off),
-                    on = dataOn,
-                    accent = FolioColors.IosGreen,
-                    height = pillHeight,
-                    modifier = Modifier.ccLiquidEnter(1, panelOpen),
-                    onLongClick = { onOpenIntent(dataIntent) },
-                ) { onToggleRadio(ModShizuku.Radio.MOBILE_DATA, ModQuickToggle.Tile.MOBILE_DATA, dataIntent) }
-
-                LiquidCcPill(
-                    icon = Icons.Rounded.Bluetooth,
-                    label = stringResource(R.string.bluetooth),
-                    detail = stringResource(if (bluetoothOn) R.string.state_on else R.string.cc_not_connected),
-                    on = bluetoothOn,
-                    accent = FolioColors.IosBlue,
-                    height = pillHeight,
-                    modifier = Modifier.ccLiquidEnter(2, panelOpen),
-                    onLongClick = { onOpenIntent(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                Column(
+                    modifier = Modifier.width(twoColWidth),
+                    verticalArrangement = Arrangement.spacedBy(gutter),
                 ) {
-                    if (!modToggle(context, ModShizuku.Radio.BLUETOOTH)) onOpenIntent(btIntent)
-                }
-
-                // Quick Share / Nearby Share in place of AirDrop.
-                LiquidCcPill(
-                    icon = Icons.Rounded.Sensors,
-                    label = stringResource(R.string.cc_quick_share),
-                    detail = stringResource(R.string.cc_receiving_off),
-                    on = false,
-                    accent = FolioColors.IosBlue,
-                    height = pillHeight,
-                    modifier = Modifier.ccLiquidEnter(3, panelOpen),
-                    onLongClick = { onOpenIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS)) },
-                ) { openQuickShare(context, onOpenIntent) }
-            }
-
-            Column(
-                modifier = Modifier.width(columnWidth),
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                MediaTile(
-                    media = media,
-                    modifier = Modifier.fillMaxWidth().height(mediaHeight).ccLiquidEnter(1, panelOpen),
-                    cell = cell,
-                    onOpen = onOpenMedia,
-                    slim = false,
-                    onOutput = onAudioOutput,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(slidersHeight).ccLiquidEnter(2, panelOpen),
-                    horizontalArrangement = Arrangement.spacedBy(sliderGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        brightnessSlider(maxWidth, slidersHeight)
-                    }
-                    BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        volumeSlider(maxWidth, slidersHeight)
-                    }
-                    RightEdgeMediaRail(
-                        width = railWidth,
-                        height = slidersHeight,
-                        favorited = favorited,
-                        onFavorite = {
-                            favorited = !favorited
-                            if (media != null) onOpenMedia()
-                        },
-                        onMusic = {
-                            if (media != null) onOpenMedia()
-                            else openMusicPlayer(onOpenFirst)
-                        },
-                        onOutput = onAudioOutput,
-                    )
-                }
-            }
-        }
-
-        // Middle row: 4 equal circular glass action buttons.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).ccLiquidEnter(3, panelOpen),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            LiquidCcCircleButton(
-                icon = Icons.Rounded.QrCodeScanner,
-                label = stringResource(R.string.cc_qr_scanner),
-                on = false,
-                accent = Color.White,
-                size = circleSize,
-                modifier = Modifier.weight(1f),
-            ) { openQrScanner(onOpenFirst) }
-
-            LiquidCcCircleButton(
-                icon = Icons.Rounded.FlashlightOn,
-                label = stringResource(R.string.flashlight),
-                on = controls.torchOn,
-                accent = FolioColors.IosBlue,
-                size = circleSize,
-                modifier = Modifier.weight(1f),
-            ) { controls.toggleTorch() }
-
-            LiquidCcCircleButton(
-                icon = Icons.Rounded.ScreenLockRotation,
-                label = stringResource(R.string.rotation_lock),
-                on = controls.rotationLocked,
-                accent = FolioColors.IosRed,
-                size = circleSize,
-                modifier = Modifier.weight(1f),
-            ) { if (!controls.toggleRotationLock()) onOpenIntent(controls.writeSettingsIntent()) }
-
-            LiquidCcCircleButton(
-                icon = Icons.Rounded.GraphicEq,
-                label = stringResource(R.string.cc_music_recognition),
-                on = false,
-                accent = FolioColors.IosBlue,
-                size = circleSize,
-                modifier = Modifier.weight(1f),
-            ) { openMusicRecognition(context, onOpenFirst) }
-        }
-
-        // Optional inline Focus picker sheet expanded when Focus is tapped.
-        if (focusOpen && focusModes.isNotEmpty()) {
-            val focusCardShape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
-            Column(
-                modifier = Modifier.fillMaxWidth().clip(focusCardShape)
-                    .background(LiquidPillFillOff)
-                    .border(1.dp, LiquidPillBorder, focusCardShape)
-                    .glossyGlass(focusCardShape, .85f)
-                    .padding(vertical = FolioSpace.SMALL.dp),
-            ) {
-                focusModes.forEach { mode ->
-                    val on = mode.id == activeFocus
                     Row(
-                        modifier = Modifier.fillMaxWidth().clickable { onFocus(if (on) null else mode.id); focusOpen = false }
-                            .padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SMALL.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gutter),
                     ) {
-                        RoundToggle(mode.icon(), mode.name, on, Color(mode.color), 36.dp) {
-                            onFocus(if (on) null else mode.id); focusOpen = false
+                        LiquidCcCircleButton(
+                            icon = Icons.Rounded.Wifi,
+                            label = stringResource(R.string.cc_tile_wifi),
+                            on = wifiOn,
+                            activeFill = FolioColors.IosBlue,
+                            activeInk = Color.White,
+                            size = circleSize,
+                            modifier = Modifier.ccLiquidEnter(0, panelOpen),
+                            onLongClick = { openToggleSettings(NativeToggleKind.WIFI) },
+                        ) {
+                            ModQuickToggle.performNativeToggle(context, NativeToggleKind.WIFI, onNeedsSetup, showFeedback)
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Text(mode.name, color = Color.White, fontSize = FolioType.SUBHEAD.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        if (on) Text(stringResource(R.string.on), color = FolioGlass.secondary, fontSize = FolioType.FOOTNOTE.sp)
+
+                        LiquidCcCircleButton(
+                            icon = Icons.Rounded.SignalCellularAlt,
+                            label = stringResource(R.string.cc_mobile_data),
+                            on = dataOn,
+                            activeFill = FolioColors.IosGreen,
+                            activeInk = Color.White,
+                            size = circleSize,
+                            modifier = Modifier.ccLiquidEnter(1, panelOpen),
+                            onLongClick = { openToggleSettings(NativeToggleKind.MOBILE_DATA) },
+                        ) {
+                            ModQuickToggle.performNativeToggle(context, NativeToggleKind.MOBILE_DATA, onNeedsSetup, showFeedback)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gutter),
+                    ) {
+                        LiquidCcCircleButton(
+                            icon = Icons.Rounded.Bluetooth,
+                            label = stringResource(R.string.cc_tile_bluetooth),
+                            on = bluetoothOn,
+                            activeFill = FolioColors.IosBlue,
+                            activeInk = Color.White,
+                            size = circleSize,
+                            modifier = Modifier.ccLiquidEnter(2, panelOpen),
+                            onLongClick = { openToggleSettings(NativeToggleKind.BLUETOOTH) },
+                        ) {
+                            ModQuickToggle.performNativeToggle(context, NativeToggleKind.BLUETOOTH, onNeedsSetup, showFeedback)
+                        }
+
+                        LiquidCcCircleButton(
+                            icon = Icons.Rounded.AirplanemodeActive,
+                            label = stringResource(R.string.cc_tile_airplane),
+                            on = airplaneOn,
+                            activeFill = FolioColors.IosOrange,
+                            activeInk = Color.White,
+                            size = circleSize,
+                            modifier = Modifier.ccLiquidEnter(3, panelOpen),
+                            onLongClick = { openToggleSettings(NativeToggleKind.AIRPLANE) },
+                        ) {
+                            ModQuickToggle.performNativeToggle(context, NativeToggleKind.AIRPLANE, onNeedsSetup, showFeedback)
+                        }
                     }
                 }
-            }
-        }
 
-        // Bottom grid: 2 columns x 3 rows of capsule pills with state/action subtitles and subtle picker chevrons.
-        val bottomPillH = pillHeight
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(Modifier.fillMaxWidth().ccLiquidEnter(4, panelOpen), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                LiquidCcPill(
-                    icon = currentFocus?.icon() ?: Icons.Rounded.DarkMode,
-                    label = currentFocus?.name ?: stringResource(R.string.focus),
-                    detail = if (currentFocus != null) stringResource(R.string.state_on) else "",
-                    on = currentFocus != null,
-                    accent = currentFocus?.let { Color(it.color) } ?: FolioColors.IosPurple,
-                    height = bottomPillH,
-                    showChevron = true,
-                    modifier = Modifier.weight(1f),
-                    onLongClick = { if (focusModes.isNotEmpty()) focusOpen = !focusOpen },
+                Row(
+                    modifier = Modifier
+                        .width(twoColWidth)
+                        .ccLiquidEnter(1, panelOpen),
+                    horizontalArrangement = Arrangement.spacedBy(gutter),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    if (focusModes.isNotEmpty()) {
-                        if (currentFocus != null) onFocus(null) else focusOpen = !focusOpen
-                    } else if (!controls.toggleDnd()) {
-                        onOpenIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                    }
-                }
-
-                LiquidCcPill(
-                    icon = Icons.Rounded.BatterySaver,
-                    label = stringResource(R.string.cc_low_power_mode),
-                    detail = stringResource(if (controls.powerSaveOn) R.string.state_on else R.string.state_off),
-                    on = controls.powerSaveOn,
-                    accent = FolioColors.IosYellow,
-                    height = bottomPillH,
-                    modifier = Modifier.weight(1f),
-                    onLongClick = { onOpenIntent(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) },
-                ) { onOpenIntent(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
-            }
-
-            Row(Modifier.fillMaxWidth().ccLiquidEnter(5, panelOpen), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                LiquidCcPill(
-                    icon = Icons.Rounded.WifiTethering,
-                    label = stringResource(R.string.cc_personal_hotspot),
-                    detail = stringResource(R.string.state_off),
-                    on = false,
-                    accent = FolioColors.IosGreen,
-                    height = bottomPillH,
-                    modifier = Modifier.weight(1f),
-                ) { onOpenIntent(hotspotIntent) }
-
-                LiquidCcPill(
-                    icon = Icons.Rounded.AirplanemodeActive,
-                    label = stringResource(R.string.airplane_mode_2),
-                    detail = stringResource(if (status.airplane) R.string.state_on else R.string.state_off),
-                    on = status.airplane,
-                    accent = FolioColors.IosOrange,
-                    height = bottomPillH,
-                    modifier = Modifier.weight(1f),
-                    onLongClick = { onOpenIntent(airplaneIntent) },
-                ) { onToggleRadio(ModShizuku.Radio.AIRPLANE, ModQuickToggle.Tile.AIRPLANE, airplaneIntent) }
-            }
-
-            Row(Modifier.fillMaxWidth().ccLiquidEnter(6, panelOpen), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                LiquidCcPill(
-                    icon = Icons.Rounded.Videocam,
-                    label = stringResource(R.string.cc_screen_recording),
-                    detail = "",
-                    on = false,
-                    accent = FolioColors.IosRed,
-                    height = bottomPillH,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    onOpenFirst(
-                        R.string.cc_screen_recording,
-                        listOf(
-                            Intent("com.android.systemui.screenrecord.ScreenRecordDialog"),
-                            Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION),
-                            Intent(Settings.ACTION_DISPLAY_SETTINGS),
+                    Box(
+                        modifier = Modifier.longPressOverlayTrigger(
+                            onLongPress = onBrightnessHold,
+                            onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                         ),
-                    )
+                    ) {
+                        LiquidGlassVerticalCapsuleSlider(
+                            value = controls.brightness,
+                            icon = if (controls.brightness < 0.35f) Icons.Rounded.BrightnessLow else Icons.Rounded.LightMode,
+                            contentDescription = stringResource(R.string.cc_tile_brightness),
+                            width = circleSize,
+                            height = sliderHeight,
+                            iconSize = FolioLiquid.CC_SLIDER_ICON_SIZE.dp,
+                            iconBottomPadding = FolioLiquid.CC_SLIDER_ICON_BOTTOM_PAD.dp,
+                            onStart = {
+                                if (!Settings.System.canWrite(context)) {
+                                    onOpenIntent(controls.writeSettingsIntent())
+                                }
+                            },
+                            onHold = controls::holdBrightness,
+                            onValue = { value -> controls.changeBrightness(value) },
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier.longPressOverlayTrigger(
+                            onLongPress = onVolumeHold,
+                            onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                        ),
+                    ) {
+                        LiquidGlassVerticalCapsuleSlider(
+                            value = controls.volume,
+                            icon = when {
+                                controls.volume <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeOff
+                                controls.volume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                                else -> Icons.AutoMirrored.Rounded.VolumeUp
+                            },
+                            contentDescription = stringResource(R.string.cc_tile_volume),
+                            width = circleSize,
+                            height = sliderHeight,
+                            iconSize = FolioLiquid.CC_SLIDER_ICON_SIZE.dp,
+                            iconBottomPadding = FolioLiquid.CC_SLIDER_ICON_BOTTOM_PAD.dp,
+                            onHold = controls::holdVolume,
+                            onValue = { value -> controls.changeVolume(value) },
+                        )
+                    }
+                }
+            }
+
+            // Middle row: 4 equal 1x1 circular Liquid Glass action buttons.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ccLiquidEnter(3, panelOpen),
+                horizontalArrangement = Arrangement.spacedBy(gutter),
+            ) {
+                LiquidCcCircleButton(
+                    icon = Icons.Rounded.FlashlightOn,
+                    label = stringResource(R.string.cc_tile_flashlight),
+                    on = flashlightOn,
+                    activeFill = FolioColors.LiquidActiveWhite,
+                    activeInk = FolioColors.LiquidIconOnWhite,
+                    size = circleSize,
+                ) {
+                    ModQuickToggle.performNativeToggle(context, NativeToggleKind.FLASHLIGHT, onNeedsSetup, showFeedback)
                 }
 
-                LiquidCcPill(
-                    icon = Icons.Rounded.Cast,
-                    label = stringResource(R.string.screen_mirroring),
-                    detail = stringResource(R.string.state_off),
+                LiquidCcCircleButton(
+                    icon = Icons.Rounded.ScreenRotation,
+                    label = stringResource(R.string.cc_tile_autorotate),
+                    on = autoRotateOn,
+                    activeFill = FolioColors.LiquidActiveWhite,
+                    activeInk = FolioColors.LiquidIconOnWhite,
+                    size = circleSize,
+                    onLongClick = { openToggleSettings(NativeToggleKind.AUTO_ROTATE) },
+                ) {
+                    ModQuickToggle.performNativeToggle(context, NativeToggleKind.AUTO_ROTATE, onNeedsSetup, showFeedback)
+                }
+
+                LiquidCcCircleButton(
+                    icon = Icons.Rounded.QrCodeScanner,
+                    label = stringResource(R.string.cc_qr_scanner),
                     on = false,
-                    accent = FolioColors.IosBlue,
-                    height = bottomPillH,
-                    showChevron = true,
-                    modifier = Modifier.weight(1f),
-                ) { onOpenFirst(R.string.screen_mirroring, listOf(Intent(Settings.ACTION_CAST_SETTINGS))) }
+                    activeFill = FolioColors.LiquidActiveWhite,
+                    activeInk = FolioColors.LiquidIconOnWhite,
+                    size = circleSize,
+                ) { openQrScanner(onOpenFirst) }
+
+                LiquidCcCircleButton(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = stringResource(R.string.cc_music_recognition),
+                    on = false,
+                    activeFill = FolioColors.IosBlue,
+                    activeInk = Color.White,
+                    size = circleSize,
+                ) { openMusicRecognition(context, onOpenFirst) }
+            }
+
+            // Inline Focus picker sheet expanded when Focus has multiple modes.
+            if (focusOpen && focusModes.isNotEmpty()) {
+                val focusCardShape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(focusCardShape)
+                        .background(FolioColors.LiquidGlassSurfaceDark)
+                        .background(FolioColors.LiquidGlassSurface)
+                        .border(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush(), focusCardShape)
+                        .padding(vertical = FolioSpace.SMALL.dp),
+                ) {
+                    focusModes.forEach { mode ->
+                        val on = mode.id == activeFocus
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onFocus(if (on) null else mode.id)
+                                    focusOpen = false
+                                }
+                                .padding(horizontal = FolioSpace.COMFY.dp, vertical = FolioSpace.SMALL.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RoundToggle(mode.icon(), mode.name, on, Color(mode.color), (FolioSpace.XL + FolioSpace.LARGE).dp) {
+                                onFocus(if (on) null else mode.id)
+                                focusOpen = false
+                            }
+                            Spacer(Modifier.width(FolioSpace.MEDIUM.dp))
+                            Text(
+                                text = mode.name,
+                                color = FolioColors.LiquidActiveWhite,
+                                fontSize = FolioType.SUBHEAD.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (on) {
+                                Text(
+                                    text = stringResource(R.string.cc_state_on),
+                                    color = FolioColors.SecondaryLabel,
+                                    fontSize = FolioType.FOOTNOTE.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom grid: 2 columns x 3 rows of 2x1 Liquid Glass capsule pills (~158.dp x 68.dp).
+            Column(verticalArrangement = Arrangement.spacedBy(gutter)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .ccLiquidEnter(4, panelOpen),
+                    horizontalArrangement = Arrangement.spacedBy(gutter),
+                ) {
+                    val focusActive = if (focusModes.isNotEmpty()) currentFocus != null else dndOn
+                    LiquidCcPill(
+                        icon = currentFocus?.icon() ?: Icons.Rounded.DarkMode,
+                        label = currentFocus?.name ?: stringResource(R.string.cc_tile_focus),
+                        detail = stringResource(if (focusActive) R.string.cc_state_on else R.string.cc_state_off),
+                        on = focusActive,
+                        accent = currentFocus?.let { Color(it.color) } ?: FolioColors.IosIndigo,
+                        height = capsuleHeight,
+                        showChevron = focusModes.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        onLongClick = {
+                            if (focusModes.isNotEmpty()) focusOpen = !focusOpen
+                            else openToggleSettings(NativeToggleKind.DND_FOCUS)
+                        },
+                    ) {
+                        if (focusModes.isNotEmpty()) {
+                            if (currentFocus != null) onFocus(null) else focusOpen = !focusOpen
+                        } else {
+                            ModQuickToggle.performNativeToggle(context, NativeToggleKind.DND_FOCUS, onNeedsSetup, showFeedback)
+                        }
+                    }
+
+                    LiquidCcPill(
+                        icon = Icons.Rounded.BatterySaver,
+                        label = stringResource(R.string.cc_low_power_mode),
+                        detail = stringResource(if (lowPowerOn) R.string.cc_state_on else R.string.cc_state_off),
+                        on = lowPowerOn,
+                        accent = FolioColors.IosYellow,
+                        badgeInkWhenOn = FolioColors.LiquidIconOnWhite,
+                        height = capsuleHeight,
+                        modifier = Modifier.weight(1f),
+                        onLongClick = { openToggleSettings(NativeToggleKind.LOW_POWER) },
+                    ) {
+                        ModQuickToggle.performNativeToggle(context, NativeToggleKind.LOW_POWER, onNeedsSetup, showFeedback)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .ccLiquidEnter(5, panelOpen),
+                    horizontalArrangement = Arrangement.spacedBy(gutter),
+                ) {
+                    LiquidCcPill(
+                        icon = Icons.Rounded.WifiTethering,
+                        label = stringResource(R.string.cc_personal_hotspot),
+                        detail = stringResource(if (hotspotOn) R.string.cc_state_on else R.string.cc_state_off),
+                        on = hotspotOn,
+                        accent = FolioColors.IosGreen,
+                        height = capsuleHeight,
+                        modifier = Modifier.weight(1f),
+                        onLongClick = { openToggleSettings(NativeToggleKind.HOTSPOT) },
+                    ) {
+                        ModQuickToggle.performNativeToggle(context, NativeToggleKind.HOTSPOT, onNeedsSetup, showFeedback)
+                    }
+
+                    LiquidCcPill(
+                        icon = Icons.Rounded.Sensors,
+                        label = stringResource(R.string.cc_quick_share),
+                        detail = stringResource(R.string.cc_receiving_off),
+                        on = false,
+                        accent = FolioColors.IosBlue,
+                        height = capsuleHeight,
+                        modifier = Modifier.weight(1f),
+                        onLongClick = { onOpenIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS)) },
+                    ) { openQuickShare(context, onOpenIntent) }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .ccLiquidEnter(6, panelOpen),
+                    horizontalArrangement = Arrangement.spacedBy(gutter),
+                ) {
+                    LiquidCcPill(
+                        icon = Icons.Rounded.Videocam,
+                        label = stringResource(R.string.cc_screen_recording),
+                        detail = stringResource(R.string.cc_tap_to_open),
+                        on = false,
+                        accent = FolioColors.IosRed,
+                        height = capsuleHeight,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onOpenFirst(
+                            R.string.cc_screen_recording,
+                            listOf(
+                                Intent("com.android.systemui.screenrecord.ScreenRecordDialog"), // english-only
+                                Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION),
+                                Intent(Settings.ACTION_DISPLAY_SETTINGS),
+                            ),
+                        )
+                    }
+
+                    LiquidCcPill(
+                        icon = Icons.Rounded.Cast,
+                        label = stringResource(R.string.screen_mirroring),
+                        detail = stringResource(R.string.cc_state_off),
+                        on = false,
+                        accent = FolioColors.IosBlue,
+                        height = capsuleHeight,
+                        showChevron = true,
+                        modifier = Modifier.weight(1f),
+                    ) { onOpenFirst(R.string.screen_mirroring, listOf(Intent(Settings.ACTION_CAST_SETTINGS))) }
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun RightEdgeMediaRail(
-    width: Dp,
-    height: Dp,
-    favorited: Boolean,
-    onFavorite: () -> Unit,
-    onMusic: () -> Unit,
-    onOutput: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .width(width)
-            .height(height)
-            .clip(CircleShape)
-            .background(LiquidRailFill)
-            .border(.75.dp, LiquidPillBorder, CircleShape)
-            .glossyGlass(CircleShape, .75f)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        MiniRailButton(
-            icon = Icons.Rounded.Favorite,
-            label = stringResource(R.string.cc_favorite_media),
-            tint = if (favorited) FolioColors.IosRed else Color.White.copy(alpha = .85f),
-            onClick = onFavorite,
-        )
-        MiniRailButton(
-            icon = Icons.Rounded.MusicNote,
-            label = stringResource(R.string.cc_open_music),
-            tint = Color.White.copy(alpha = .85f),
-            onClick = onMusic,
-        )
-        MiniRailButton(
-            icon = Icons.Rounded.Sensors,
-            label = stringResource(R.string.cc_audio_output),
-            tint = Color.White.copy(alpha = .85f),
-            onClick = onOutput,
-        )
-    }
-}
-
-@Composable
-private fun MiniRailButton(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(20.dp)
-            .liquidPress(source, depth = .84f)
-            .clip(CircleShape)
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(13.dp))
     }
 }
 
@@ -462,52 +518,57 @@ private fun LiquidCcPill(
     accent: Color,
     height: Dp,
     modifier: Modifier = Modifier,
+    badgeInkWhenOn: Color = Color.White,
     showChevron: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
     val shape: Shape = CircleShape
 
     val bg by animateColorAsState(
-        if (on) Color.White.copy(alpha = .94f) else LiquidPillFillOff,
-        if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
-        label = "liquid cc pill bg",
+        targetValue = if (on) FolioColors.LiquidActiveWhite else FolioColors.LiquidGlassSurfaceDark,
+        animationSpec = if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
+        label = "liquid cc pill bg", // english-only
     )
     val badgeBg by animateColorAsState(
-        if (on) accent else Color.White.copy(alpha = .14f),
-        if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
-        label = "liquid cc badge bg",
+        targetValue = if (on) accent else FolioColors.LiquidGlassSurface,
+        animationSpec = if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
+        label = "liquid cc badge bg", // english-only
     )
-    val titleColor = if (on) FolioColors.LiquidOnInk else Color.White
-    val subtitleColor = if (on) FolioColors.LiquidOnInk.copy(alpha = .66f) else Color.White.copy(alpha = .62f)
-    val stateText = detail?.takeIf { it.isNotBlank() } ?: stringResource(if (on) R.string.state_on else R.string.state_off)
+    val titleColor = if (on) FolioColors.LiquidIconOnWhite else FolioColors.LiquidActiveWhite
+    val subtitleColor = if (on) FolioColors.LiquidIconOnWhite.copy(alpha = 0.68f) else FolioColors.SecondaryLabel
+    val stateText = detail?.takeIf { it.isNotBlank() } ?: stringResource(if (on) R.string.cc_state_on else R.string.cc_state_off)
+    // Concentric badge sizing: outer radius = height / 2, inset = FolioSpace.MEDIUM (12.dp) -> inner radius = height/2 - 12.dp.
+    val badgeSize = (height - FolioSpace.XXL.dp).coerceAtLeast(FolioSpace.HUGE.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .liquidPress(source, depth = .94f)
+            .liquidSpringPress(pressed)
             .clip(shape)
             .background(bg)
-            .border(1.dp, LiquidPillBorder, shape)
-            .glossyGlass(shape, if (on) .52f else .92f)
+            .then(if (on) Modifier else Modifier.background(FolioColors.LiquidGlassSurface))
+            .border(
+                width = FolioLiquid.RIM_WIDTH.dp,
+                brush = FolioLiquid.specularRimBrush(highlighted = on || pressed),
+                shape = shape,
+            )
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
                 role = Role.Button,
                 onLongClick = onLongClick,
                 onClick = {
-                    haptic.performHapticFeedback(
-                        if (!on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn
-                        else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff
-                    )
+                    haptic.performHapticFeedback(if (!on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                     onClick()
                 },
             )
-            .padding(horizontal = 9.dp)
+            .padding(horizontal = FolioSpace.MEDIUM.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 stateDescription = stateText
@@ -515,51 +576,59 @@ private fun LiquidCcPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size((height * .64f).coerceIn(30.dp, 38.dp)).clip(CircleShape).background(badgeBg),
+            modifier = Modifier
+                .size(badgeSize)
+                .clip(CircleShape)
+                .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(17.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (on) badgeInkWhenOn else FolioColors.LiquidIconOnGlass,
+                modifier = Modifier.size(FolioLiquid.CC_CAPSULE_ICON_SIZE.dp),
+            )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(FolioSpace.COMPACT.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    label,
+                    text = label,
                     color = titleColor,
-                    fontSize = FolioType.GROUP_LABEL.sp,
+                    fontSize = FolioType.FOOTNOTE.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 13.sp,
+                    lineHeight = FolioType.COMPACT.sp,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (showChevron && detail.isNullOrBlank()) {
-                    Spacer(Modifier.width(3.dp))
+                    Spacer(Modifier.width(FolioSpace.TINY.dp))
                     Icon(
-                        Icons.Rounded.UnfoldMore,
-                        null,
-                        tint = titleColor.copy(alpha = .50f),
-                        modifier = Modifier.size(13.dp),
+                        imageVector = Icons.Rounded.UnfoldMore,
+                        contentDescription = null,
+                        tint = titleColor.copy(alpha = 0.50f),
+                        modifier = Modifier.size(FolioSpace.COMFY.dp),
                     )
                 }
             }
             if (!detail.isNullOrBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        detail,
+                        text = detail,
                         color = subtitleColor,
                         fontSize = FolioType.CAPTION.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        lineHeight = 12.sp,
+                        lineHeight = FolioType.FOOTNOTE.sp,
                     )
                     if (showChevron) {
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(FolioSpace.HAIR.dp))
                         Icon(
-                            Icons.Rounded.UnfoldMore,
-                            null,
+                            imageVector = Icons.Rounded.UnfoldMore,
+                            contentDescription = null,
                             tint = subtitleColor,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(FolioSpace.MEDIUM.dp),
                         )
                     }
                 }
@@ -573,44 +642,101 @@ private fun LiquidCcCircleButton(
     icon: ImageVector,
     label: String,
     on: Boolean,
-    accent: Color,
+    activeFill: Color,
+    activeInk: Color,
     size: Dp,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
     val bg by animateColorAsState(
-        if (on) Color.White.copy(alpha = .94f) else LiquidPillFillOff,
-        if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
-        label = "liquid cc circle bg",
+        targetValue = if (on) activeFill else FolioColors.LiquidGlassSurfaceDark,
+        animationSpec = if (reduce) snap() else FolioMotion.spring(FolioMotion.Quick),
+        label = "liquid cc circle bg", // english-only
     )
-    val ink = if (on) (if (accent == Color.White) FolioColors.LiquidOnInk else accent) else Color.White
-    val stateText = stringResource(if (on) R.string.state_on else R.string.state_off)
+    val ink = if (on) activeInk else FolioColors.LiquidIconOnGlass
+    val stateText = stringResource(if (on) R.string.cc_state_on else R.string.cc_state_off)
+
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .size(size)
-                .liquidPress(source, depth = .90f)
+                .liquidSpringPress(pressed)
                 .clip(CircleShape)
                 .background(bg)
-                .border(1.dp, LiquidPillBorder, CircleShape)
-                .glossyGlass(CircleShape, if (on) .52f else .95f)
-                .clickable(interactionSource = source, indication = null, role = Role.Button) {
-                    haptic.performHapticFeedback(
-                        if (!on) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn
-                        else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff
-                    )
-                    onClick()
-                }
+                .then(if (on) Modifier else Modifier.background(FolioColors.LiquidGlassSurface))
+                .border(
+                    width = FolioLiquid.RIM_WIDTH.dp,
+                    brush = FolioLiquid.specularRimBrush(highlighted = on || pressed),
+                    shape = CircleShape,
+                )
+                .combinedClickable(
+                    interactionSource = source,
+                    indication = null,
+                    role = Role.Button,
+                    onLongClick = onLongClick,
+                    onClick = {
+                        haptic.performHapticFeedback(if (!on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                        onClick()
+                    },
+                )
                 .semantics {
                     contentDescription = label
                     stateDescription = stateText
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = ink, modifier = Modifier.size(size * .42f))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(FolioLiquid.CC_TILE_ICON_SIZE.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Modifier.liquidSpringPress(pressed: Boolean): Modifier {
+    val reduce = LocalReduceMotion.current
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduce) FolioLiquid.PRESS_SCALE else 1f,
+        animationSpec = if (reduce) snap() else FolioMotion.spring(FolioMotion.Control),
+        label = "liquid spring press", // english-only
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+private fun Modifier.longPressOverlayTrigger(
+    onLongPress: () -> Unit,
+    onHaptic: () -> Unit,
+): Modifier = pointerInput(onLongPress) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val timeout = viewConfiguration.longPressTimeoutMillis
+        val interrupted = withTimeoutOrNull(timeout) {
+            var done = false
+            while (!done) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || !change.pressed ||
+                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                ) {
+                    done = true
+                }
+            }
+            true
+        }
+        if (interrupted == null) {
+            onHaptic()
+            onLongPress()
         }
     }
 }
@@ -631,7 +757,7 @@ private fun Modifier.ccLiquidEnter(index: Int, open: Boolean): Modifier {
     return graphicsLayer {
         val p = progress.value.coerceIn(0f, 1f)
         alpha = p
-        val s = .92f + .08f * p
+        val s = 0.92f + 0.08f * p
         scaleX = s
         scaleY = s
     }
@@ -640,10 +766,10 @@ private fun Modifier.ccLiquidEnter(index: Int, open: Boolean): Modifier {
 private fun openQuickShare(context: Context, onOpen: (Intent) -> Unit) {
     val pm = context.packageManager
     val candidates = listOf(
-        Intent().setClassName("com.google.android.gms", "com.google.android.gms.nearby.sharing.ShareSheetActivity"),
-        Intent().setClassName("com.google.android.gms", "com.google.android.gms.nearby.sharing.main.MainActivity"),
-        Intent().setClassName("com.samsung.android.app.sharelive", "com.samsung.android.app.sharelive.presentation.main.MainActivity"),
-        Intent("com.google.android.gms.SHARE_NEARBY"),
+        Intent().setClassName("com.google.android.gms", "com.google.android.gms.nearby.sharing.ShareSheetActivity"), // english-only
+        Intent().setClassName("com.google.android.gms", "com.google.android.gms.nearby.sharing.main.MainActivity"), // english-only
+        Intent().setClassName("com.samsung.android.app.sharelive", "com.samsung.android.app.sharelive.presentation.main.MainActivity"), // english-only
+        Intent("com.google.android.gms.SHARE_NEARBY"), // english-only
     )
     val found = candidates.firstOrNull { it.resolveActivity(pm) != null }
     if (found != null) onOpen(found)
@@ -654,29 +780,22 @@ private fun openQrScanner(onOpenFirst: (Int, List<Intent>) -> Unit) {
     onOpenFirst(
         R.string.cc_qr_scanner,
         listOf(
-            Intent("com.google.android.gms.mlkit.SCAN_BARCODE"),
-            Intent().setClassName("com.google.ar.lens", "com.google.vr.apps.ornament.app.lens.LensLauncherActivity"),
+            Intent("com.google.android.gms.mlkit.SCAN_BARCODE"), // english-only
+            Intent().setClassName("com.google.ar.lens", "com.google.vr.apps.ornament.app.lens.LensLauncherActivity"), // english-only
             Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
         ),
     )
 }
 
-private fun openMusicPlayer(onOpenFirst: (Int, List<Intent>) -> Unit) {
-    onOpenFirst(
-        R.string.cc_open_music,
-        listOf(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)),
-    )
-}
-
 private fun openMusicRecognition(context: Context, onOpenFirst: (Int, List<Intent>) -> Unit) {
     val pm = context.packageManager
-    val shazam = pm.getLaunchIntentForPackage("com.shazam.android")
-        ?: pm.getLaunchIntentForPackage("com.shazam.encore.android")
+    val shazam = pm.getLaunchIntentForPackage("com.shazam.android") // english-only
+        ?: pm.getLaunchIntentForPackage("com.shazam.encore.android") // english-only
     val intents = listOfNotNull(
         shazam,
-        Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH"),
-        Intent("com.google.android.as.MUSIC_SEARCH"),
-        Intent("android.intent.action.VOICE_COMMAND"),
+        Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH"), // english-only
+        Intent("com.google.android.as.MUSIC_SEARCH"), // english-only
+        Intent("android.intent.action.VOICE_COMMAND"), // english-only
     )
     onOpenFirst(R.string.cc_music_recognition, intents)
 }
