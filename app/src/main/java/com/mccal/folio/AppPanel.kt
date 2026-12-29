@@ -184,7 +184,9 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                             verticalAlignment = Alignment.CenterVertically) {
                             (m.art ?: m.icon)?.let { bmp ->
                                 val cachedBmp = remember(m.packageName, bmp) {
-                                    cachedAppIcon("media:${m.packageName}") ?: bmp.asImageBitmap().also { cacheAppIcon("media:${m.packageName}", it) }
+                                    AppIconPictures.cachedAppIcon("media:${m.packageName}") ?: bmp.asImageBitmap().also {
+                                        AppIconPictures.cacheAppIcon("media:${m.packageName}", it)
+                                    }
                                 }
                                 Image(cachedBmp, null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
                             }

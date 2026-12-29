@@ -437,12 +437,12 @@ internal fun IosWorldClockWidget(onClick: () -> Unit) {
 
 @Composable
 internal fun IosBatteriesWidget(onClick: () -> Unit) {
-    val phone by rememberBatteryState()
+    val phone = rememberBatteryState()
     val audio = rememberAudioBatteryState()
     val phoneColor = when {
         phone.charging -> FolioColors.IosGreen
         phone.powerSave -> FolioColors.IosYellow
-        phone.percent <= 20 -> FolioColors.IosRed
+        phone.level <= 20 -> FolioColors.IosRed
         else -> FolioColors.IosGreen
     }
     val audioPercent = audio.percent
@@ -468,10 +468,10 @@ internal fun IosBatteriesWidget(onClick: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BatteryProgressRing(
-                    fraction = (phone.percent / 100f).coerceIn(0f, 1f),
+                    fraction = (phone.level / 100f).coerceIn(0f, 1f),
                     color = phoneColor,
                     icon = if (phone.charging) Icons.Rounded.Bolt else Icons.Rounded.PhoneAndroid,
-                    valueText = "${phone.percent}%", // english-only
+                    valueText = "${phone.level}%", // english-only
                     label = stringResource(R.string.widget_battery_phone),
                     modifier = Modifier.weight(1f),
                 )
@@ -485,7 +485,7 @@ internal fun IosBatteriesWidget(onClick: () -> Unit) {
                 )
                 if (wide) {
                     BatteryProgressRing(
-                        fraction = if (phone.powerSave) 1f else (phone.percent / 100f).coerceIn(0f, 1f),
+                        fraction = if (phone.powerSave) 1f else (phone.level / 100f).coerceIn(0f, 1f),
                         color = if (phone.powerSave) FolioColors.IosYellow else FolioColors.Cyan,
                         icon = Icons.Rounded.BatterySaver,
                         valueText = if (phone.powerSave) stringResource(R.string.on) else stringResource(R.string.off),
@@ -863,8 +863,8 @@ internal fun IosNowPlayingWidget(interactive: Boolean, onTap: () -> Unit) {
     IosWidgetGlassShell(onClick = onTap, modifier = Modifier.testTag("widget-ios-now-playing")) { wide ->
         val artBmp = media?.let { it.art ?: it.icon }?.let { bmp ->
             remember(media.packageName, bmp) {
-                cachedAppIcon("widget-media:${media.packageName}") ?: bmp.asImageBitmap().also {
-                    cacheAppIcon("widget-media:${media.packageName}", it)
+                AppIconPictures.cachedAppIcon("widget-media:${media.packageName}") ?: bmp.asImageBitmap().also {
+                    AppIconPictures.cacheAppIcon("widget-media:${media.packageName}", it)
                 }
             }
         }

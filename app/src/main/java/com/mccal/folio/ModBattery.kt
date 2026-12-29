@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
@@ -299,9 +300,10 @@ internal fun rememberAudioBatteryState(): AudioBatteryReading {
         onDispose { runCatching { app.unregisterReceiver(receiver) } }
     }
 
-    val airPodsState = androidx.lifecycle.compose.collectAsStateWithLifecycle(AirPodsRoot.state).value.last
+    val airPodsState = AirPodsRoot.state.collectAsStateWithLifecycle().value.last
     val done = airPodsState as? AirPodsRead.Done
-    val airPodsPercent = done?.reading?.let { it.overall ?: it.left ?: it.right }
+    val foundBattery = (done?.reading as? AirPodsReading.Found)?.battery
+    val airPodsPercent = foundBattery?.let { it.overall ?: it.left ?: it.right }
     return AudioBatteryReading(
         connected = connected || done != null,
         name = done?.forName ?: btName,

@@ -8,6 +8,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -124,8 +125,8 @@ internal object ModMedia {
 
 @androidx.compose.runtime.Composable
 internal fun rememberNowPlayingMedia(): Pair<IslandActivity.Media?, Boolean> {
-    val activity = androidx.lifecycle.compose.collectAsStateWithLifecycle(IslandListenerService.activity).value
-    val pending = androidx.lifecycle.compose.collectAsStateWithLifecycle(ModMedia.pending).value
+    val activity = IslandListenerService.activity.collectAsStateWithLifecycle().value
+    val pending = ModMedia.pending.collectAsStateWithLifecycle().value
     val media = activity as? IslandActivity.Media
     val playing = media != null && ModMedia.shownPlaying(media, pending)
     return media to playing
