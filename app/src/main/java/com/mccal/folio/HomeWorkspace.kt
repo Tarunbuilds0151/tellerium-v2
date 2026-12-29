@@ -64,7 +64,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -199,6 +201,14 @@ internal fun ExpandedWorkspace(
         }
     }
     val libraryPhysicalPage = firstHome + visibleHomePages
+    val drawerScope = rememberCoroutineScope()
+    val drawerRequests = ModLibrary.drawerOpenRequests
+    LaunchedEffect(drawerRequests) {
+        if (drawerRequests > 0) nativePager.animateScrollToPage(libraryPhysicalPage)
+    }
+    val openAppDrawer: () -> Unit = {
+        drawerScope.launch { nativePager.animateScrollToPage(libraryPhysicalPage) }
+    }
     val showLibrary by remember(nativePager, libraryPhysicalPage) {
         derivedStateOf(structuralEqualityPolicy()) {
             nativePager.currentPage + nativePager.currentPageOffsetFraction >= libraryPhysicalPage - 1.25f
@@ -222,7 +232,7 @@ internal fun ExpandedWorkspace(
                             widgets, drag, target, insertionTarget, showLargeWidget = true,
                             onLaunch = onLaunchFrom, onActions = onActions, onWidget = onWidget,
                             onFolder = onFolder, onEmptyWidget = onEmptyWidget, onMove = onMove, onProblem = onProblem,
-                            modifier = Modifier,
+                            modifier = Modifier, onOpenDrawer = openAppDrawer,
                         )
                     }
                 }
@@ -242,6 +252,7 @@ internal fun ExpandedWorkspace(
                             onEmptyWidget = onEmptyWidget,
                             onMove = onMove,
                             onProblem = onProblem,
+                            onOpenDrawer = openAppDrawer,
                         )
                     }
                 }
@@ -290,6 +301,7 @@ internal fun HomePagePane(
     /** A tap on the message Home shows when apps or the layout couldn't be loaded. */
     onProblem: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDrawer: (() -> Unit)? = null,
 ) {
     val homeOptionsLabel = stringResource(R.string.home_options)
     val homeScroll = rememberScrollState()
@@ -315,7 +327,31 @@ internal fun HomePagePane(
     val edit = LocalHomeEdit.current
     val context = LocalContext.current
     val doubleTapAction = FolioAction.entries.firstOrNull { it.name == state.triggerActions[FolioTrigger.DOUBLE_TAP.name] } ?: FolioAction.NONE
+    val drawerTrigger = rememberUpdatedState(onOpenDrawer)
+    val swipeUpThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     Box(modifier.testTag("home-page-$page")
+        .then(
+            if (onOpenDrawer == null) Modifier else Modifier.pointerInput(drag.active, edit.active) {
+                if (drag.active || edit.active) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var triggered = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        if (change.isConsumed || drag.active || edit.active || homeScroll.canScrollForward) continue
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (!triggered && -dy > swipeUpThreshold && abs(dx) < -dy * 0.55f) {
+                            triggered = true
+                            drawerTrigger.value?.invoke()
+                            break
+                        }
+                    }
+                }
+            },
+        )
         // Jiggle mode: a tap on empty space (not on an icon, which handles its own taps) finishes editing.
         .pointerInput(edit.active, doubleTapAction, backgroundTarget, drag.active) {
             // Like iPhone, a long-press anywhere on empty Home (below the grid too) starts jiggle mode,

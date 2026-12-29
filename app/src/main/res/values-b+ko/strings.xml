@@ -3007,4 +3007,9 @@
     <string name="onboarding_ready_tip_settings">빈 화면을 길게 누르거나 설정에서 위젯과 글래스 스타일을 언제든 바꿀 수 있습니다.</string>
     <string name="onboarding_enter_home">홈으로 이동</string>
     <string name="onboarding_step_progress">%2$d단계 중 %1$d단계</string>
+    <string name="drawer_toggle_az">A–Z</string>
+    <string name="drawer_toggle_grid">폴더</string>
+    <string name="drawer_switch_to_az">알파벳 목록으로 전환</string>
+    <string name="drawer_switch_to_categories">카테고리 격자로 전환</string>
+    <string name="drawer_az_scrubber">알파벳 빠른 이동</string>
 </resources>

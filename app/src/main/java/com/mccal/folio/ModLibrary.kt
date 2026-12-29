@@ -77,6 +77,10 @@ internal object ModLibrary {
     var appOrder by mutableStateOf<Map<String, List<String>>>(emptyMap()); private set
     /** What the library shows right now, set by the library itself, so the arrange sheets list the real folders. */
     var shown by mutableStateOf<Map<LibraryCategory, List<AppEntry>>>(emptyMap())
+    /** Quick in-drawer override for A-Z list vs Category Grid (null follows settings). */
+    var listModeOverride by mutableStateOf<Boolean?>(null); private set
+    /** Request counter for opening the App Drawer (search bar tap or swipe-up). */
+    var drawerOpenRequests by mutableIntStateOf(0); private set
     /** Bumped on every change, so the library lays itself out again. */
     val revision = mutableIntStateOf(0)
 
@@ -86,6 +90,7 @@ internal object ModLibrary {
         val p = context.applicationContext.getSharedPreferences(PREFS, 0)
         dockOn = p.getBoolean("dock", false)
         hidePill = p.getBoolean("hidePill", false)
+        if (p.contains("listModeOverride")) listModeOverride = p.getBoolean("listModeOverride", false)
         folderOrder = runCatching { JSONArray(p.getString("folders", "[]")).let { a -> (0 until a.length()).map(a::getString) } }.getOrDefault(emptyList())
         appOrder = runCatching {
             val o = JSONObject(p.getString("apps", "{}") ?: "{}")
@@ -94,15 +99,22 @@ internal object ModLibrary {
     }
 
     private fun save(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, 0).edit()
+        val editor = context.applicationContext.getSharedPreferences(PREFS, 0).edit()
             .putBoolean("dock", dockOn).putBoolean("hidePill", hidePill)
             .putString("folders", JSONArray(folderOrder).toString())
-            .putString("apps", JSONObject(appOrder.mapValues { JSONArray(it.value) }).toString()).apply()
+            .putString("apps", JSONObject(appOrder.mapValues { JSONArray(it.value) }).toString())
+        listModeOverride?.let { editor.putBoolean("listModeOverride", it) } ?: editor.remove("listModeOverride")
+        editor.apply()
         revision.intValue++
     }
 
     fun setDockOn(context: Context, on: Boolean) { dockOn = on; save(context) }
     fun setHidePill(context: Context, on: Boolean) { hidePill = on; save(context) }
+    fun setListMode(context: Context, listMode: Boolean) { listModeOverride = listMode; save(context) }
+    fun openDrawer(focusSearch: Boolean = false) {
+        drawerOpenRequests++
+        if (focusSearch) librarySearchFocusRequests.intValue++
+    }
     fun setFolderOrder(context: Context, order: List<LibraryCategory>) { folderOrder = order.map { it.name }; save(context) }
     fun setAppOrder(context: Context, category: LibraryCategory, ids: List<String>) { appOrder = appOrder + (category.name to ids); save(context) }
     fun resetOrders(context: Context) { folderOrder = emptyList(); appOrder = emptyMap(); save(context) }
@@ -150,7 +162,7 @@ internal fun LibraryDockBar(visible: () -> Float, categoriesOn: Boolean, onSearc
         else translationY = (1f - v) * size.height * .5f
         val s = .94f + .06f * v
         scaleX = s; scaleY = s
-    }.clip(shape).background(Glass.copy(alpha = glassAlpha)).border(1.dp, outline, shape)
+    }.clip(shape).liquidGlassShader(cornerDp = FolioRadius.RAIL.dp).background(Glass.copy(alpha = glassAlpha)).border(1.dp, outline, shape)
     val buttons: @Composable () -> Unit = {
         LibraryDockButton(Icons.Rounded.Search, stringResource(R.string.search), "library-dock-search", onClick = onSearch)
         LibraryDockButton(Icons.Rounded.SwapVert, stringResource(R.string.mod_library_folders), "library-dock-folders", enabled = categoriesOn) { arrangingFolders = true }

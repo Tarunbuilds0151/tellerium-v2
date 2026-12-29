@@ -3062,4 +3062,9 @@
     <string name="onboarding_ready_tip_settings">Long-press any empty space or open Settings anytime to customize widgets and glass style.</string>
     <string name="onboarding_enter_home">Enter Home</string>
     <string name="onboarding_step_progress">Step %1$d of %2$d</string>
+    <string name="drawer_toggle_az">A–Z</string>
+    <string name="drawer_toggle_grid">Grid</string>
+    <string name="drawer_switch_to_az">Switch to A–Z list</string>
+    <string name="drawer_switch_to_categories">Switch to category grid</string>
+    <string name="drawer_az_scrubber">Alphabet index</string>
 </resources>

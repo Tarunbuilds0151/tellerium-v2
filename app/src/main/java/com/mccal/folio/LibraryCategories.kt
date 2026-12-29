@@ -97,18 +97,10 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
         // Mod: the whole tile opens the category (a tap on one of its icons used to launch that app instead), and it
         // gives under the finger like every other glass surface.
         val tileBounds = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
-        val cardShape = RoundedCornerShape(FolioRadius.PANEL.dp)
-        val glassCard = androidx.compose.ui.graphics.Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = .24f), Color.White.copy(alpha = .12f))
-        )
-        val glassRim = androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(Color.White.copy(alpha = .48f), Color.White.copy(alpha = .16f), Color.White.copy(alpha = .32f))
-        )
+        val cardShape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)
             .then(Modifier.onGloballyPositioned { tileBounds[0] = it.boundsInWindow() }).liquidTouch(.95f, 0f).clip(cardShape)
-            .background(Color.Black.copy(alpha = .18f), cardShape)
-            .background(glassCard, cardShape)
-            .border(1.dp, glassRim, cardShape)
+            .liquidContainerGlass(cardShape, cornerDp = FolioRadius.LIQUID_CARD.dp)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = showAllText) { ModFolderOrigin.rect = tileBounds[0]; onOpen() }.padding(FolioSpace.MEDIUM.dp)) {
             val gap = 10.dp
             val cell = ((maxWidth - gap) / 2).coerceAtLeast(0.dp)  // a card measured very narrow mid-resize must not give a negative corner (crash on a window-size change)
@@ -149,7 +141,14 @@ internal fun CategoryCard(title: String, apps: List<AppEntry>, modifier: Modifie
 /** A category opened full size: a simple icon grid with labels. */
 /** An App Library category opened like an iOS folder: big title and a rounded glass card of every app, over a dimmed background. */
 @Composable
-internal fun CategoryFolder(title: String, apps: List<AppEntry>, onDismiss: () -> Unit, onLaunch: (AppEntry) -> Unit, onActions: (AppEntry) -> Unit) {
+internal fun CategoryFolder(
+    title: String,
+    apps: List<AppEntry>,
+    onDismiss: () -> Unit,
+    onLaunch: (AppEntry) -> Unit,
+    onActions: (AppEntry) -> Unit,
+    onLaunchFrom: ((AppEntry, android.graphics.Rect?) -> Unit)? = null,
+) {
     // Mod: the folder grows out of the tile that was tapped and shrinks back into it on close (a spring both ways).
     val grow = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -165,9 +164,6 @@ internal fun CategoryFolder(title: String, apps: List<AppEntry>, onDismiss: () -
         val solidGlass = LocalSolidGlass.current
         val appear = rememberEntrance(FolioMotion.pick(old = .82f to 600f, new = FolioMotion.Menu), scenario = PerfScenario.MENU)
         val fade = rememberReducedFade()
-        // FolioDialogWindow(dim = 0f, blurRadiusDp = 24) used to blur behind this window, which does nothing where Android has window blur off
-        // (battery saver, some emulators). Home's own blur works everywhere and follows Settings, and fades in with this folder (FolderBlur);
-        // Reduce Transparency gets the stronger dim and no blur.
         FolioDialogWindow(dim = 0f)
         RegisterFolderBlur { FolderBackdrop.blurLevel(appear.value * fade.value, solidGlass) }
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = appear.value * fade.value * grow.value.coerceIn(0f, 1f) }.background(FolderBackdrop.scrim(solidGlass)).clickable(androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = close)
@@ -198,20 +194,31 @@ internal fun CategoryFolder(title: String, apps: List<AppEntry>, onDismiss: () -
                         modifier = Modifier.padding(start = FolioSpace.SMALL.dp, bottom = FolioSpace.MEDIUM.dp))
                     // Lazy, so a category with dozens of apps only builds the rows on screen as it opens.
                     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                    val overlayShape = RoundedCornerShape(FolioRadius.LIQUID_OVERLAY.dp)
                     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                         androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
-                        Modifier.fillMaxWidth().heightIn(max = availableHeight - 64.dp).clip(RoundedCornerShape(36.dp))
-                            .background(FolioColors.SheetSurface.copy(alpha = .96f)).border(FolioGlass.edge, RoundedCornerShape(36.dp))
+                        Modifier.fillMaxWidth().heightIn(max = availableHeight - 64.dp).clip(overlayShape)
+                            .liquidContainerGlass(overlayShape, cornerDp = FolioRadius.LIQUID_OVERLAY.dp)
                             .pointerInput(Unit) { detectTapGestures() }
                             .edgeFade(gridState).testTag("category-folder"),
                         state = gridState, contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
                         verticalArrangement = Arrangement.spacedBy(FolioSpace.COMFY.dp)) {
                         items(apps.size, key = { apps[it].id }) { index ->
                             val app = apps[index]
+                            val iconCoords = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+                            val launchBounds = androidx.compose.runtime.remember { android.graphics.Rect() }
                             Column(Modifier.liquidTouch(.9f, 0f).clip(RoundedCornerShape(FolioRadius.CARD.dp))
-                                .combinedClickable(onLongClick = { onActions(app) }) { onLaunch(app) }.padding(vertical = FolioSpace.TINY.dp),
+                                .combinedClickable(onLongClick = { onActions(app) }) {
+                                    val coords = iconCoords[0]?.takeIf { it.isAttached }
+                                    if (coords != null) {
+                                        launchBounds.set(coords.boundsInWindow().toAndroidBounds())
+                                        onLaunchFrom?.invoke(app, launchBounds) ?: onLaunch(app)
+                                    } else {
+                                        onLaunchFrom?.invoke(app, null) ?: onLaunch(app)
+                                    }
+                                }.padding(vertical = FolioSpace.TINY.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                AppIcon(app, null, Modifier.size(54.dp), shape = RoundedCornerShape(13.dp))
+                                AppIcon(app, null, Modifier.size(54.dp).onGloballyPositioned { iconCoords[0] = it }, shape = RoundedCornerShape(13.dp))
                                 Text(app.label, color = Color.White, fontSize = FolioType.CAPTION.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(top = FolioSpace.TINY.dp, start = FolioSpace.HAIR.dp, end = FolioSpace.HAIR.dp))
                                 // A clone sits beside its original with the same name, as in the A to Z list.

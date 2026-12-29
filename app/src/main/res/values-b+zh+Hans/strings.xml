@@ -2985,4 +2985,9 @@
     <string name="onboarding_ready_tip_settings">长按空白处或随时打开设置，即可自定义小组件与玻璃风格。</string>
     <string name="onboarding_enter_home">进入主屏幕</string>
     <string name="onboarding_step_progress">第 %1$d / %2$d 步</string>
+    <string name="drawer_toggle_az">A–Z</string>
+    <string name="drawer_toggle_grid">分类</string>
+    <string name="drawer_switch_to_az">切换到 A–Z 列表</string>
+    <string name="drawer_switch_to_categories">切换到分类视图</string>
+    <string name="drawer_az_scrubber">字母快速索引</string>
 </resources>

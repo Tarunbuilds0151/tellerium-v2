@@ -2,6 +2,9 @@ package com.mccal.folio
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -20,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -132,8 +136,9 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                 .coerceIn(safeTop, (with(density) { maxHeight.toPx() } - panelH - safeBottom).coerceAtLeast(safeTop))
             val appAccent = rememberAccent(app.icon)
             val tintPanel = LocalTintOptions.current.appMenu && appAccent != null
-            val panelBg = if (tintPanel) mixColor(FolioColors.PopoverSurface, appAccent, 0.45f).copy(alpha = .88f) else FolioColors.PopoverSurface.copy(alpha = .97f)
-            val panelBorder: BorderStroke = if (tintPanel) BorderStroke(1.2.dp, appAccent.copy(alpha = 0.45f)) else FolioGlass.edge
+            val panelShape = RoundedCornerShape(FolioRadius.LIQUID_CARD.dp)
+            val panelBg = if (tintPanel) mixColor(FolioColors.PopoverSurface, appAccent, 0.45f).copy(alpha = .88f) else FolioColors.LiquidGlassSurfaceDark
+            val panelBorder: BorderStroke = if (tintPanel) BorderStroke(FolioLiquid.RIM_WIDTH.dp, appAccent.copy(alpha = 0.45f)) else BorderStroke(FolioLiquid.RIM_WIDTH.dp, FolioLiquid.specularRimBrush())
             // Taller than the screen allows (large text): the panel stops here and its list scrolls, with the header and Open pinned.
             Column(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(with(density) { panelW.toDp() })
                 .heightIn(max = maxHeight - with(density) { (safeTop + safeBottom).toDp() })
@@ -142,7 +147,10 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                     if (!still) { val s = .85f + .15f * appear.value; scaleX = s; scaleY = s }
                     transformOrigin = TransformOrigin(((iconCenterX - left) / panelW).coerceIn(0f, 1f), if (above) 1f else 0f)
                 }
-                .clip(RoundedCornerShape(FolioRadius.PANEL.dp)).background(panelBg).border(panelBorder, RoundedCornerShape(FolioRadius.PANEL.dp))
+                .clip(panelShape)
+                .liquidGlassShader(cornerDp = FolioRadius.LIQUID_CARD.dp)
+                .background(panelBg, panelShape)
+                .border(panelBorder, panelShape)
                 .clickable(remember { MutableInteractionSource() }, null) {}.padding(FolioSpace.COMFY.dp),
                 verticalArrangement = Arrangement.spacedBy(FolioSpace.COMPACT.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -150,6 +158,20 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                     Spacer(Modifier.width(10.dp))
                     Text(app.label, color = Color.White, fontSize = FolioType.BODY.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Box(
+                        Modifier.size(FolioTouch.MIN.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = stringResource(R.string.app_info)) {
+                            onDismiss()
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Info, stringResource(R.string.app_info), tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(20.dp))
+                    }
                     // The pill is drawn as before; its tap is FolioTouch.MIN tall (A11Y-1).
                     Box(Modifier.heightIn(min = FolioTouch.MIN.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onOpen), contentAlignment = Alignment.Center) {
                         Text(stringResource(R.string.open), color = Color.Black, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold,
@@ -160,7 +182,12 @@ internal fun AppPanel(app: AppEntry, onDismiss: () -> Unit, onOpen: () -> Unit) 
                     media?.let { m ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(FolioRadius.GROUP.dp)).background(Color.White.copy(alpha = .08f)).padding(FolioSpace.COMPACT.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            (m.art ?: m.icon)?.let { Image(it.asImageBitmap(), null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))) }
+                            (m.art ?: m.icon)?.let { bmp ->
+                                val cachedBmp = remember(m.packageName, bmp) {
+                                    cachedAppIcon("media:${m.packageName}") ?: bmp.asImageBitmap().also { cacheAppIcon("media:${m.packageName}", it) }
+                                }
+                                Image(cachedBmp, null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(m.title, color = Color.White, fontSize = FolioType.COMPACT.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
