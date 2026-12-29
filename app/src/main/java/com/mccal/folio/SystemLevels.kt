@@ -92,13 +92,19 @@ internal fun brightnessModeOf(raw: Int?): BrightnessMode = when (raw) {
 }
 
 /** What one reading of the system says. */
-internal data class SystemReading(val volume: Float, val brightness: Float, val brightnessMode: BrightnessMode) {
+internal data class SystemReading(
+    val volume: Float,
+    val brightness: Float,
+    val brightnessMode: BrightnessMode,
+    val ringVolume: Float = 0f,
+    val alarmVolume: Float = 0f,
+) {
     /** A drag has to switch the mode to manual unless the phone is known to be on automatic. */
     val brightnessManual: Boolean get() = brightnessMode != BrightnessMode.AUTO
 }
 
 /**
- * Watches the music volume and the screen brightness and calls [onChange] on the main thread with a fresh reading.
+ * Watches the music, ring, and alarm volumes and screen brightness and calls [onChange] on the main thread with a fresh reading.
  *
  * Why three sources: `android.media.VOLUME_CHANGED_ACTION` is what the side keys fire, but it is a hidden, undocumented
  * broadcast (not in the public AudioManager API), so no Android release promises it and One UI is not guaranteed to send
@@ -131,9 +137,13 @@ internal class SystemLevels(private val context: Context, private val onChange: 
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> stopPolling()
                 Intent.ACTION_SCREEN_ON -> { startPolling(); requestRefresh() }
-                // Volume and mute broadcasts name a stream; only the music stream moves this slider.
-                VOLUME_CHANGED_ACTION, STREAM_MUTE_CHANGED_ACTION ->
-                    if (intent.getIntExtra(EXTRA_STREAM_TYPE, AudioManager.STREAM_MUSIC) == AudioManager.STREAM_MUSIC) requestRefresh()
+                // Volume and mute broadcasts name a stream; refresh when media, ring, or alarm changes.
+                VOLUME_CHANGED_ACTION, STREAM_MUTE_CHANGED_ACTION -> {
+                    val stream = intent.getIntExtra(EXTRA_STREAM_TYPE, AudioManager.STREAM_MUSIC)
+                    if (stream == AudioManager.STREAM_MUSIC || stream == AudioManager.STREAM_RING || stream == AudioManager.STREAM_ALARM) {
+                        requestRefresh()
+                    }
+                }
                 else -> requestRefresh() // ringer mode changed
             }
         }
@@ -143,15 +153,24 @@ internal class SystemLevels(private val context: Context, private val onChange: 
         override fun onChange(selfChange: Boolean) { requestRefresh() }
     }
 
+    private fun readStreamVolume(stream: Int): Float = runCatching {
+        val am = audio ?: return@runCatching 0f
+        volumeFraction(
+            am.getStreamVolume(stream),
+            am.getStreamMinVolume(stream),
+            am.getStreamMaxVolume(stream),
+            am.isStreamMute(stream),
+        )
+    }.getOrDefault(0f)
+
     /** One reading of the system, now. */
     fun read(): SystemReading {
-        val volume = runCatching {
-            volumeFraction(audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),
-                audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), audio.isStreamMute(AudioManager.STREAM_MUSIC))
-        }.getOrDefault(0f)
+        val volume = readStreamVolume(AudioManager.STREAM_MUSIC)
+        val ringVolume = readStreamVolume(AudioManager.STREAM_RING)
+        val alarmVolume = readStreamVolume(AudioManager.STREAM_ALARM)
         val brightness = runCatching { brightnessFraction(Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS)) }.getOrDefault(.5f)
         val mode = brightnessModeOf(runCatching { Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE) }.getOrNull())
-        return SystemReading(volume, brightness, mode)
+        return SystemReading(volume, brightness, mode, ringVolume, alarmVolume)
     }
 
     /** Asks for a reading soon; many asks before it happens make one. */
